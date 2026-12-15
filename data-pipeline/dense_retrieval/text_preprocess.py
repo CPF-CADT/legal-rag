@@ -7,12 +7,12 @@ import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
-from apps.core.retrieval_config import PipelineConfig
-from apps.core.shared.normalization import normalize_khmer
+from .config import PipelineConfig
+from legalrag.retrieval.normalization import normalize_khmer
 
-from apps.core.shared.cleaning import (
+from legalrag.retrieval.cleaning import (
     clean_line,
     clean_multiline_text,
     clean_title,
@@ -198,57 +198,10 @@ def prepare_articles(
     return records
 
 
-def recursive_split(
-    text: str, token_count: Callable[[str], int], budget: int, level: int = 0
-) -> list[str]:
-    """Split text recursively while preserving legal structure where possible."""
-    text = text.strip()
-    if not text:
-        return []
-    if token_count(text) <= budget:
-        return [text]
-    separators = [r"\n\n+", r"\n+", r"(?<=[។៕?!])\s+", r"\s+"]
-    if level < len(separators):
-        units = [part.strip() for part in re.split(separators[level], text) if part.strip()]
-        if len(units) > 1:
-            chunks: list[str] = []
-            current = ""
-            for unit in units:
-                candidate = f"{current} {unit}".strip() if current else unit
-                if current and token_count(candidate) > budget:
-                    chunks.append(current)
-                    current = unit
-                else:
-                    current = candidate
-            if current:
-                chunks.append(current)
-            if all(token_count(chunk) <= budget for chunk in chunks):
-                return chunks
-            return [piece for chunk in chunks for piece in recursive_split(chunk, token_count, budget, level + 1)]
-        return recursive_split(text, token_count, budget, level + 1)
-    chunks: list[str] = []
-    current = ""
-    for character in text:
-        candidate = current + character
-        if current and token_count(candidate) > budget:
-            chunks.append(current)
-            current = character
-        else:
-            current = candidate
-    if current:
-        chunks.append(current)
-    return chunks
-
-
 def build_chunks(articles: list[dict[str, Any]], config: PipelineConfig) -> list[dict[str, Any]]:
-    """Create structure-preserving, token-aware embedding chunks."""
-    from transformers import AutoTokenizer
-
-    tokenizer = AutoTokenizer.from_pretrained(config.model_name)
-    tokenizer.model_max_length = 10**9
-
-    def token_count(text: str) -> int:
-        return len(tokenizer.encode(text, add_special_tokens=False))
+    """Create character-sized article chunks without a Khmer tokenizer."""
+    if not 0 <= config.chunk_overlap_chars < config.chunk_size_chars:
+        raise ValueError("chunk overlap must be smaller than chunk size")
 
     chunks: list[dict[str, Any]] = []
     for article in articles:
@@ -257,9 +210,32 @@ def build_chunks(articles: list[dict[str, Any]], config: PipelineConfig) -> list
             for value in [article.get("title"), article.get("article_number")]
             if value is not None and value != ""
         )
-        budget = max(1, config.max_chunk_tokens - token_count(prefix))
-        pieces = recursive_split(article["text"], token_count, budget)
-        for index, piece in enumerate(pieces, start=1):
+        body = str(article["text"]).replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not body:
+            continue
+        windows: list[tuple[int, int, str, str]] = []
+        start = 0
+        while start < len(body):
+            end = min(start + config.chunk_size_chars, len(body))
+            if end < len(body):
+                # Prefer a nearby newline while keeping chunks close to target size.
+                boundary = body.rfind("\n", start + config.chunk_size_chars // 2, end)
+                if boundary > start:
+                    end = boundary
+            piece = body[start:end].strip()
+            if not piece:
+                end = min(start + config.chunk_size_chars, len(body))
+                piece = body[start:end].strip()
+            if not piece:
+                break
+            search_text = f"{prefix}\n{piece}".strip()
+            windows.append((start, end, piece, search_text))
+            if end >= len(body):
+                break
+            next_start = max(start + 1, end - config.chunk_overlap_chars)
+            # Avoid starting the next chunk on the newline used as a boundary.
+            start = next_start
+        for index, (start, end, piece, search_text) in enumerate(windows, start=1):
             chunks.append({
                 "chunk_id": f"{article['article_id']}-chunk-{index}",
                 "article_id": article["article_id"],
@@ -270,9 +246,18 @@ def build_chunks(articles: list[dict[str, Any]], config: PipelineConfig) -> list
                 "source_url": article["source_url"],
                 "pdf_url": article["pdf_url"],
                 "chunk_index": index,
-                "chunk_count": len(pieces),
+                "chunk_count": len(windows),
+                "char_start": start,
+                "char_end": end,
+                "page_number": article.get("page_number"),
                 "text": piece,
-                "search_text": f"{prefix}\n{piece}".strip(),
+                "search_text": search_text,
             })
-    write_jsonl(config.chunk_path, chunks)
+    if chunks:
+        with config.chunk_path.open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(chunks[0]))
+            writer.writeheader()
+            writer.writerows(chunks)
+    else:
+        config.chunk_path.write_text("", encoding="utf-8-sig")
     return chunks

@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from apps.core.retrieval_config import PipelineConfig
+from .config import PipelineConfig
 
 
 def build_index(
@@ -37,8 +37,16 @@ def build_index(
         client = chromadb.PersistentClient(path=str(config.chroma_path))
     collection = client.get_or_create_collection(
         name=config.collection_name,
-        metadata={"model": config.model_name, "hnsw:space": "cosine"},
+        metadata={
+            "model": config.model_name,
+            "hnsw:space": "cosine",
+            "chunk_size_chars": config.chunk_size_chars,
+            "chunk_overlap_chars": config.chunk_overlap_chars,
+        },
     )
+    expected_ids = {chunk["chunk_id"] for chunk in chunks}
+    if len(expected_ids) != len(chunks):
+        raise ValueError("Duplicate chunk IDs")
     for start in range(0, len(chunks), config.chroma_batch_size):
         batch = chunks[start : start + config.chroma_batch_size]
         collection.upsert(
@@ -54,6 +62,16 @@ def build_index(
                 for chunk in batch
             ],
         )
+    # Upsert alone retains removed chunks after a rebuild with changed input.
+    stored_ids = set(collection.get(include=[])["ids"])
+    stale_ids = sorted(stored_ids - expected_ids)
+    for start in range(0, len(stale_ids), config.chroma_batch_size):
+        collection.delete(ids=stale_ids[start : start + config.chroma_batch_size])
+    if collection.count() != len(chunks):
+        raise RuntimeError("Chroma vector count differs from the chunk count")
+    old_collection = "legal_dense_bge_m3_450"
+    if config.collection_name != old_collection and old_collection in {item.name for item in client.list_collections()}:
+        client.delete_collection(old_collection)
     return {
         "collection": config.collection_name,
         "path": f"http://{chroma_host}:{os.getenv('CHROMA_PORT', '8000')}" if chroma_host else str(config.chroma_path),

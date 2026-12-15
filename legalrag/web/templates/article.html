@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{% if article %}{{ article.title }} · {% endif %}LegalRAG{% endblock %}
+{% block page %}article{% endblock %}
+{% block content %}
+<header class="site-header"><a class="brand" href="/">⚖ <span>LegalRAG</span></a><nav><a href="/">ជជែក</a><a href="/search">ស្វែងរក</a></nav></header>
+<main class="article-layout">
+  <div class="article-actions"><a href="/search">← ត្រឡប់ទៅស្វែងរក</a>{% if article %}<a href="/chat?q={{ ('សូមពន្យល់អំពី ' ~ article.title ~ ' មាត្រា ' ~ article.article_number)|urlencode }}">💬 សួរអំពីមាត្រានេះ</a>{% if source %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">↗ បើកប្រភពដើម</a>{% endif %}{% endif %}</div>
+  {% if error %}<div class="state-panel" role="alert">{{ error }}</div>{% else %}
+  <header class="panel article-header"><p class="eyebrow">{{ article.document_id }}</p><h1>{{ article.title }}</h1><p>{% if article.chapter_title %}{{ article.chapter_title }} · {% endif %}មាត្រា {{ article.article_number }}</p></header>
+  <section class="panel article-body"><h2>អត្ថបទដើម</h2><div class="legal-text">{{ article.text or article.article_text }}</div></section>
+  <nav class="article-actions" aria-label="មាត្រាជាប់គ្នា">{% if previous %}<a href="/articles/{{ article.document_id|urlencode }}/{{ previous|urlencode }}">← មាត្រាមុន</a>{% endif %}{% if following %}<a href="/articles/{{ article.document_id|urlencode }}/{{ following|urlencode }}">មាត្រាបន្ទាប់ →</a>{% endif %}</nav>
+  {% endif %}
+</main>
+{% endblock %}

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from apps.core.shared.normalization import normalize_khmer
+from legalrag.retrieval.normalization import normalize_khmer
 
 RESOURCES = ROOT / "experiments" / "evaluation" / "resources"
 OUTPUT = RESOURCES / "law_word_term.json"

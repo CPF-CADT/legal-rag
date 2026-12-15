@@ -1,6 +1,6 @@
 """Modular pure-dense retrieval pipeline for the selected legal corpus."""
 
-from apps.core.retrieval_config import PipelineConfig
+from .config import PipelineConfig
 
 __all__ = ["PipelineConfig", "run_pipeline"]
 

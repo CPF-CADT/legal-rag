@@ -7,12 +7,12 @@ from typing import Any
 
 import numpy as np
 
-from apps.core.retrieval_config import PipelineConfig
+from .config import PipelineConfig
 from .text_preprocess import write_jsonl
+from sentence_transformers import SentenceTransformer
 
 
 def embed_chunks(chunks: list[dict[str, Any]], config: PipelineConfig) -> np.ndarray:
-    from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer(config.model_name)
     vectors = model.encode(
@@ -34,7 +34,9 @@ def embed_chunks(chunks: list[dict[str, Any]], config: PipelineConfig) -> np.nda
                 "chunk_count": len(chunks),
                 "embedding_dimension": int(vectors.shape[1]),
                 "normalized_embeddings": True,
-                "max_chunk_tokens": config.max_chunk_tokens,
+                "chunk_size_chars": config.chunk_size_chars,
+                "chunk_overlap_chars": config.chunk_overlap_chars,
+                "collection_name": config.collection_name,
             },
             ensure_ascii=False,
             indent=2,

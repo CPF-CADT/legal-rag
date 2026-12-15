@@ -9,7 +9,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from apps.core.shared.normalization import normalize_khmer
+from legalrag.retrieval.normalization import normalize_khmer
 
 DOMAIN_PATTERNS = {
     "Traffic": re.compile(r"ចរាចរណ៍ផ្លូវគោក|ចរាចរផ្លូវគោក|ផ្លូវថ្នល់|ដឹកជញ្ជូន"),
@@ -60,8 +60,8 @@ def select_and_reconcile_ocr(
     dry_run: bool = False,
 ) -> tuple[list[Path], dict[str, int]]:
     """Keep selected-domain OCR active; archive unrelated/core-duplicate OCR."""
-    active = project_root / "data" / "text-ocr"
-    archive = project_root / "data" / "archive" / "text-ocr"
+    active = project_root / "data" / "text"
+    archive = project_root / "data" / "archive" / "text"
     archive.mkdir(parents=True, exist_ok=True)
     documents = load_documents(documents_csv)
 

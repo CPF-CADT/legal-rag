@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "data-pipeline"))
 
 from bm25.article_ids import assign_article_ids
 from bm25.tokenizer import TOKEN_RE, _segmenter, _stopwords
-from apps.core.shared.normalization import normalize_khmer
+from legalrag.retrieval.normalization import normalize_khmer
 
 ARTICLES = ROOT / "data/dense_retrieval/articles.jsonl"
 DICTIONARY = ROOT / "experiments/evaluation/resources/law_word_term.json"

@@ -23,6 +23,9 @@ apps/telegram-bot/secrets/*.txt
 apps/telegram_bot/logs/
 apps/telegram_bot/secrets/*.txt
 apps/api/secrets/*.txt
+legalrag/web/secrets/*.txt
+legalrag/telegram/logs/
+legalrag/telegram/.env
 apps/telegram-bot/.env
 apps/telegram-bot/telegram_bot.pid
 apps/telegram_bot/.env
@@ -42,7 +45,10 @@ apps/telegram_bot/telegram_bot.pid
 htmlcov/
 
 # Project-generated files
-data/
+!data/
+data/*
+!data/articles.jsonl
+!data/khmer_legals_source.csv
 keys.txt
 ncdd_laws/
 ncdd_ocr/

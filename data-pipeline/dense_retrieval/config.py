@@ -8,11 +8,11 @@ from pathlib import Path
 class PipelineConfig:
     project_root: Path
     model_name: str = "BAAI/bge-m3"
-    chunk_size_chars: int = 300
-    chunk_overlap_chars: int = 25
+    chunk_size_chars: int = 450
+    chunk_overlap_chars: int = 0
     embedding_batch_size: int = 2
     chroma_batch_size: int = 256
-    collection_name: str = "legal_dense_bge_m3_300c_25o"
+    collection_name: str = "legal_dense_bge_m3_450"
 
     @property
     def data_dir(self) -> Path:
@@ -36,15 +36,16 @@ class PipelineConfig:
 
     @property
     def chunk_path(self) -> Path:
+        """Deprecated CSV output path; retained only for old callers."""
         return self.output_dir / "chunks.csv"
 
     @property
     def embedding_path(self) -> Path:
-        return self.output_dir / "embeddings.npy"
+        return self.output_dir / "vectors.npy"
 
     @property
     def metadata_path(self) -> Path:
-        return self.output_dir / "metadata.jsonl"
+        return self.output_dir / "chunk_metadata.jsonl"
 
     @property
     def manifest_path(self) -> Path:

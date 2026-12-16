@@ -35,13 +35,13 @@ def build_index(
         )
     else:
         client = chromadb.PersistentClient(path=str(config.chroma_path))
-    collection = client.get_or_create_collection(
+    if config.collection_name in {item.name for item in client.list_collections()}:
+        client.delete_collection(config.collection_name)
+    collection = client.create_collection(
         name=config.collection_name,
         metadata={
             "model": config.model_name,
             "hnsw:space": "cosine",
-            "chunk_size_chars": config.chunk_size_chars,
-            "chunk_overlap_chars": config.chunk_overlap_chars,
         },
     )
     expected_ids = {chunk["chunk_id"] for chunk in chunks}
@@ -49,18 +49,11 @@ def build_index(
         raise ValueError("Duplicate chunk IDs")
     for start in range(0, len(chunks), config.chroma_batch_size):
         batch = chunks[start : start + config.chroma_batch_size]
-        collection.upsert(
+        collection.add(
             ids=[chunk["chunk_id"] for chunk in batch],
             embeddings=vectors[start : start + config.chroma_batch_size].tolist(),
             documents=[chunk["text"] for chunk in batch],
-            metadatas=[
-                {
-                    key: value
-                    for key, value in chunk.items()
-                    if key not in {"text", "search_text"} and value is not None
-                }
-                for chunk in batch
-            ],
+            metadatas=[{"article_id": chunk["article_id"]} for chunk in batch],
         )
     # Upsert alone retains removed chunks after a rebuild with changed input.
     stored_ids = set(collection.get(include=[])["ids"])
@@ -69,9 +62,6 @@ def build_index(
         collection.delete(ids=stale_ids[start : start + config.chroma_batch_size])
     if collection.count() != len(chunks):
         raise RuntimeError("Chroma vector count differs from the chunk count")
-    old_collection = "legal_dense_bge_m3_450"
-    if config.collection_name != old_collection and old_collection in {item.name for item in client.list_collections()}:
-        client.delete_collection(old_collection)
     return {
         "collection": config.collection_name,
         "path": f"http://{chroma_host}:{os.getenv('CHROMA_PORT', '8000')}" if chroma_host else str(config.chroma_path),

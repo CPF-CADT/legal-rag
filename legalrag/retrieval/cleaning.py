@@ -13,6 +13,14 @@ def unicode_clean(value: object) -> str:
     text = unicodedata.normalize("NFKC", str(value or ""))
     return text.translate(str.maketrans("", "", ZERO_WIDTH)).replace("\u00a0", " ")
 
+def clean_query(value: object) -> str:
+    """Normalize query formatting without changing Khmer text or punctuation."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", text)
+    text = re.sub(r"[ \t\f\v]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
 def clean_line(value: object) -> str:
     line = unicode_clean(value).strip()
     if not line or DECORATIVE_ONLY_RE.fullmatch(line):

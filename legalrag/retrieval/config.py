@@ -8,7 +8,7 @@ from pathlib import Path
 class RetrievalConfig:
     project_root: Path
     model_name: str = "BAAI/bge-m3"
-    collection_name: str = "legal_dense_bge_m3_300c_25o"
+    collection_name: str = "legal_dense_bge_m3_450"
 
     @property
     def data_dir(self) -> Path:

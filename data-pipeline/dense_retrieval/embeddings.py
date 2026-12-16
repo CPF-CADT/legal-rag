@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from .config import PipelineConfig
-from .text_preprocess import write_jsonl
+from .text_preprocess import clean_text, write_jsonl
 from sentence_transformers import SentenceTransformer
 
 
@@ -16,7 +16,7 @@ def embed_chunks(chunks: list[dict[str, Any]], config: PipelineConfig) -> np.nda
 
     model = SentenceTransformer(config.model_name)
     vectors = model.encode(
-        [chunk["search_text"] for chunk in chunks],
+        [clean_text(chunk["search_text"]) for chunk in chunks],
         batch_size=config.embedding_batch_size,
         show_progress_bar=True,
         convert_to_numpy=True,
@@ -25,7 +25,7 @@ def embed_chunks(chunks: list[dict[str, Any]], config: PipelineConfig) -> np.nda
     np.save(config.embedding_path, vectors)
     write_jsonl(
         config.metadata_path,
-        [{key: value for key, value in chunk.items() if key != "search_text"} for chunk in chunks],
+        [{"chunk_id": chunk["chunk_id"], "article_id": chunk["article_id"], "text": chunk["text"]} for chunk in chunks],
     )
     config.manifest_path.write_text(
         json.dumps(

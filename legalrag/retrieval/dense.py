@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from legalrag.retrieval.config import RetrievalConfig
+from legalrag.retrieval.cleaning import clean_query
 
 
 class DenseRetriever:
@@ -122,7 +123,7 @@ class DenseRetriever:
         self,
         query: str,
         *,
-        candidate_count: int = 100,
+        candidate_count: int = 20,
         top_k: int = 5,
     ) -> list[dict[str, Any]]:
         """Return top-k complete articles ranked by their best chunk."""
@@ -131,19 +132,19 @@ class DenseRetriever:
             raise RuntimeError("Dense retriever did not finish loading")
         if not query or not query.strip():
             raise ValueError("Query must not be empty")
-        if top_k < 1 or candidate_count < top_k:
-            raise ValueError("candidate_count must be at least top_k")
+        if top_k < 1 or candidate_count < 1:
+            raise ValueError("candidate_count and top_k must be positive")
 
         by_article: dict[str, dict[str, Any]] = {}
         query_vector = self._model.encode(
-            [query],
+            [clean_query(query)],
             normalize_embeddings=True,
             convert_to_numpy=True,
             show_progress_bar=False,
         )[0]
         result = self._collection.query(
             query_embeddings=[query_vector.tolist()],
-            n_results=min(self._collection.count(), candidate_count),
+            n_results=min(self._collection.count(), 20),
             include=["documents", "metadatas", "distances"],
         )
         for index, chunk_id in enumerate(result["ids"][0]):

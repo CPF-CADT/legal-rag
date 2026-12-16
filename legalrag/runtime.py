@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from legalrag.answers.service import AnswerService
-from legalrag.config import env, env_bool, env_int
+from legalrag.config import env, env_int
 from legalrag.retrieval.config import RetrievalConfig
 from legalrag.retrieval.dense import DenseRetriever
+from legalrag.retrieval.bm25.retriever import BM25Retriever
+from legalrag.retrieval.hybrid import HybridRetriever
 from legalrag.answers.providers import GeminiTextGenerator, OllamaTextGenerator
 
 
 @dataclass(frozen=True)
 class RuntimeServices:
-    retriever: DenseRetriever
+    retriever: Any
     answer_service: AnswerService
 
 
@@ -25,11 +28,21 @@ def build_runtime_services(
     top_k: int = 5,
     min_similarity: float = 0.35,
 ) -> RuntimeServices:
-    """Create one consistent runtime for both API and Telegram applications."""
-    retriever = DenseRetriever(
-        project_root=project_root,
-        config=RetrievalConfig(project_root=project_root),
-    )
+    """Create the configured retrieval backend and grounded-answer service."""
+    retrieval_config = RetrievalConfig(project_root=project_root)
+    retrieval_backend = env("RETRIEVAL_BACKEND", "dense").lower()
+    if retrieval_backend == "dense":
+        retriever = DenseRetriever(project_root=project_root, config=retrieval_config)
+    elif retrieval_backend == "bm25":
+        retriever = BM25Retriever(project_root=project_root, config=retrieval_config)
+    elif retrieval_backend == "hybrid":
+        retriever = HybridRetriever(
+            DenseRetriever(project_root=project_root, config=retrieval_config),
+            BM25Retriever(project_root=project_root, config=retrieval_config),
+            rrf_k=env_int("RETRIEVAL_RRF_K", 60) or 60,
+        )
+    else:
+        raise ValueError("RETRIEVAL_BACKEND must be one of: bm25, dense, hybrid")
     retriever.load()
 
     backend = env("LLM_BACKEND", "ollama").lower()
@@ -62,6 +75,6 @@ def build_runtime_services(
             generator,
             candidate_count=candidate_count,
             top_k=top_k,
-            min_similarity=min_similarity,
+            min_similarity=min_similarity if retrieval_backend == "dense" else 0.0,
         ),
     )

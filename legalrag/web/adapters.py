@@ -21,9 +21,11 @@ class RetrieverAdapter:
         except Exception as exc:
             raise RetrievalUnavailableError("retrieval dependencies are unavailable") from exc
 
-    def search(self, query: str, *, candidate_count: int, top_k: int) -> list[dict[str, Any]]:
+    def search(self, query: str, *, candidate_count: int, top_k: int, filters: Any = None) -> list[dict[str, Any]]:
         try:
-            results = self.retriever.search(query, candidate_count=candidate_count, top_k=top_k)
+            results = self.retriever.search(
+                query, candidate_count=candidate_count, top_k=top_k, filters=filters
+            )
             return [
                 {**result, "article_text": result.get("article_text", result.get("answer_context", ""))}
                 for result in results

@@ -16,6 +16,7 @@ from typing import Any
 
 from legalrag.retrieval.config import RetrievalConfig
 from legalrag.retrieval.cleaning import clean_query
+from legalrag.retrieval.filtering import matching_article_ids
 
 
 class DenseRetriever:
@@ -125,6 +126,7 @@ class DenseRetriever:
         *,
         candidate_count: int = 20,
         top_k: int = 5,
+        filters: Any = None,
     ) -> list[dict[str, Any]]:
         """Return top-k complete articles ranked by their best chunk."""
         self._load()
@@ -135,6 +137,10 @@ class DenseRetriever:
         if top_k < 1 or candidate_count < 1:
             raise ValueError("candidate_count and top_k must be positive")
 
+        eligible = matching_article_ids(self._articles or {}, filters)
+        if eligible is not None and not eligible:
+            return []
+
         by_article: dict[str, dict[str, Any]] = {}
         query_vector = self._model.encode(
             [clean_query(query)],
@@ -142,10 +148,14 @@ class DenseRetriever:
             convert_to_numpy=True,
             show_progress_bar=False,
         )[0]
+        query_options: dict[str, Any] = {}
+        if eligible is not None:
+            query_options["where"] = {"article_id": {"$in": sorted(eligible)}}
         result = self._collection.query(
             query_embeddings=[query_vector.tolist()],
-            n_results=min(self._collection.count(), 20),
+            n_results=min(self._collection.count(), max(candidate_count, top_k)),
             include=["documents", "metadatas", "distances"],
+            **query_options,
         )
         for index, chunk_id in enumerate(result["ids"][0]):
             metadata = result["metadatas"][0][index] or {}

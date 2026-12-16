@@ -68,11 +68,14 @@ The main uncertainties are:
 Run from the repository root:
 
 ```bash
-python -m legalrag.retrieval.bm25 build                      # writes data/bm25/
+python data-pipeline/clean_articles/clean_articles.py          # writes data/articles.clean.jsonl
+python -m legalrag.retrieval.bm25 build                       # writes data/bm25/
 python -m legalrag.retrieval.bm25 search "ទោសលួច" --top-k 5
 python -m legalrag.retrieval.bm25 explain "ទោសលួច" "core-Criminal Code-357"
 python -m unittest discover -s tests
 ```
 
-Rebuild after changing `data/articles.jsonl`, the stopwords or the tokenizer.
-The web app and Telegram bot still use dense retrieval only.
+The API runtime selects retrieval with `RETRIEVAL_BACKEND=dense|bm25|hybrid` (default: `dense`).
+Hybrid combines dense and BM25 rankings with reciprocal-rank fusion. Build the dense
+Chroma collection and the BM25 index before selecting `hybrid`. Rebuild BM25 after
+changing the cleaned article data, stopwords, tokenizer, or spelling map.

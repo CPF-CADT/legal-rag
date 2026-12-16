@@ -44,22 +44,11 @@ class SearchService:
         results = self.retriever.search(
             query,
             candidate_count=candidate_count,
-            top_k=candidate_count if filters else top_k,
+            top_k=top_k,
+            filters=filters,
         )
-        if filters:
-            results = [result for result in results if self._matches_filters(result, filters)]
-        results = results[:top_k]
         items = [to_search_item(result) for result in results]
         return SearchResponse(query=query, items=items, count=len(items))
-
-    @staticmethod
-    def _matches_filters(result: dict[str, Any], filters: SearchFilters) -> bool:
-        checks = (
-            (filters.title, result.get("title", "")),
-            (filters.chapter_number, result.get("chapter_number", "")),
-            (filters.article_number, result.get("article_number", "")),
-        )
-        return all(not expected or str(actual).strip() == expected.strip() for expected, actual in checks)
 
 
 class SummarizeService:

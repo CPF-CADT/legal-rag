@@ -23,6 +23,14 @@ class RetrievalConfig:
         return self.output_dir / "articles.jsonl"
 
     @property
+    def bm25_article_path(self) -> Path:
+        return self.data_dir / "articles.clean.jsonl"
+
+    @property
+    def bm25_index_dir(self) -> Path:
+        return self.data_dir / "bm25"
+
+    @property
     def documents_csv(self) -> Path:
         return self.data_dir / "khmer_legals_source.csv"
 

@@ -69,3 +69,8 @@ temp/
 
 # Generated BM25 indexes
 /data-pipeline/data/bm25/
+commits.txt
+stat.txt
+changes.patch
+tests.txt
+eval.txt

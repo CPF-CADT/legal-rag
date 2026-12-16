@@ -33,4 +33,4 @@ The BM25 app adapter preserves the direct BM25 search ranking on the 32-question
 | Before adapter (`BM25Searcher`) | 32 | 0.6875 | 0.7500 | 0.8438 | 0.6807 | 0.7193 |
 | After adapter (`BM25Retriever`) | 32 | 0.6875 | 0.7500 | 0.8438 | 0.6807 | 0.7193 |
 
-The hybrid RRF path is implemented, but could not be evaluated against this workspace's corpus: it has no `data/dense_retrieval/articles.jsonl` or local Chroma collection. All scores above use unverified judgments.
+The hybrid RRF path is implemented, but could not be evaluated against this workspace's corpus: no local Chroma collection exists and `CHROMA_HOST` is not configured. All scores above use unverified judgments.

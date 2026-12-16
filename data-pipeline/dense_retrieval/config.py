@@ -55,6 +55,10 @@ class PipelineConfig:
     def chroma_path(self) -> Path:
         return self.output_dir / "chroma_db"
 
+    @property
+    def bm25_path(self) -> Path:
+        return self.output_dir / "bm25.sqlite3"
+
     def create_output_dirs(self) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_path.mkdir(parents=True, exist_ok=True)

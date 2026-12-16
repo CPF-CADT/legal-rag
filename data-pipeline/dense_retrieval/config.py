@@ -1,4 +1,4 @@
-"""Configuration for the pure BGE-M3 dense-retrieval pipeline."""
+"""Configuration for building the BGE-M3 dense-retrieval index."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +8,8 @@ from pathlib import Path
 class PipelineConfig:
     project_root: Path
     model_name: str = "BAAI/bge-m3"
-    max_chunk_tokens: int = 450
+    chunk_size_chars: int = 450
+    chunk_overlap_chars: int = 0
     embedding_batch_size: int = 2
     chroma_batch_size: int = 256
     collection_name: str = "legal_dense_bge_m3_450"
@@ -19,11 +20,11 @@ class PipelineConfig:
 
     @property
     def ocr_dir(self) -> Path:
-        return self.data_dir / "text-ocr"
+        return self.data_dir / "text"
 
     @property
     def documents_csv(self) -> Path:
-        return self.data_dir / "documents.csv"
+        return self.data_dir / "khmer_legals_source.csv"
 
     @property
     def output_dir(self) -> Path:
@@ -35,15 +36,16 @@ class PipelineConfig:
 
     @property
     def chunk_path(self) -> Path:
-        return self.output_dir / "chunks.jsonl"
+        """Deprecated CSV output path; retained only for old callers."""
+        return self.output_dir / "chunks.csv"
 
     @property
     def embedding_path(self) -> Path:
-        return self.output_dir / "embeddings.npy"
+        return self.output_dir / "vectors.npy"
 
     @property
     def metadata_path(self) -> Path:
-        return self.output_dir / "metadata.jsonl"
+        return self.output_dir / "chunk_metadata.jsonl"
 
     @property
     def manifest_path(self) -> Path:

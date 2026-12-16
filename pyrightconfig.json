@@ -1,0 +1,9 @@
+{
+  "include": ["legalrag", "data-pipeline", "tests"],
+  "exclude": [
+    "**/__pycache__",
+    "**/node_modules",
+    "data"
+  ],
+  "extraPaths": [".", "data-pipeline"]
+}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}ស្វែងរកច្បាប់ · LegalRAG{% endblock %}
+{% block page %}search{% endblock %}
+{% block content %}
+<header class="site-header"><a class="brand" href="/">⚖ <span>LegalRAG</span></a><nav><a href="/">ជជែក</a><a href="/search" aria-current="page">ស្វែងរក</a></nav></header>
+<main class="search-layout">
+  <form id="search-form" class="search-form panel"><label for="query" class="eyebrow">ស្វែងរកច្បាប់កម្ពុជា</label><div class="search-input"><input id="query" name="q" maxlength="4000" placeholder="ស្វែងរកមាត្រា ឬសួរសំណួរអំពីច្បាប់…" required><button class="primary-button" type="submit" id="search-button">ស្វែងរក</button></div><p class="hint">ស្វែងរកតាមន័យជាមួយ BGE-M3។</p></form>
+  <div class="search-columns"><aside class="panel filters"><h2>តម្រងស្វែងរក</h2><label for="title">ចំណងជើងឯកសារ</label><input id="title" list="title-options" placeholder="ចំណងជើង"><datalist id="title-options"></datalist><label for="chapter">លេខជំពូក</label><input id="chapter" list="chapter-options" placeholder="ឧ. ១"><datalist id="chapter-options"></datalist><label for="article">លេខមាត្រា</label><input id="article" list="article-options" placeholder="ឧ. ៨"><datalist id="article-options"></datalist><p class="hint">តម្រងអនុវត្តលើលទ្ធផលដែលបានទាញយក។</p></aside>
+    <section class="results"><div class="results-head"><div><span class="eyebrow">លទ្ធផលស្វែងរក</span><h1 id="results-title">បញ្ចូលសំណួរដើម្បីស្វែងរក</h1></div><span id="result-count"></span></div><div id="search-status" class="state-panel" role="status">ស្វែងរកតាមន័យ ឬសួរសំណួរជាភាសាខ្មែរ។</div><div id="results-list" aria-live="polite"></div><p class="hint"><a href="/">ចង់សួរជាការសន្ទនា? ចូលទៅកាន់ការជជែក →</a></p></section>
+  </div>
+</main>
+{% endblock %}

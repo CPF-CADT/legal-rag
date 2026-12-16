@@ -49,6 +49,7 @@ htmlcov/
 data/*
 !data/articles.jsonl
 !data/khmer_legals_source.csv
+!data/tiktok_relevance_judgments_kh_v2.jsonl
 keys.txt
 ncdd_laws/
 ncdd_ocr/

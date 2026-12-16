@@ -20,6 +20,7 @@ regex = import_module("regex")
 TOKENIZERS = ("khmercut", "khmernltk", "syllable_ngrams")
 DEFAULT_STOPWORDS = Path(__file__).with_name("stopwords_km.txt")
 CONTEXT_FIELDS = ("title", "article_number", "chapter_title", "section_title")
+SPELLING_MAP = {"សំរាក": "សម្រាក"}
 DIGIT_BOUNDARY_PATTERN = r"(?<=[\p{L}\p{M}])(?=[0-9])|(?<=[0-9])(?=[\p{L}\p{M}])"
 # A base consonant or independent vowel, optional coeng stacks, and attached marks.
 # This is an orthographic approximation, not a pronunciation model.
@@ -109,7 +110,10 @@ class Analyzer:
 
     def prepare(self, text: str) -> str:
         """Normalize, fold digits, lowercase, then remove punctuation."""
-        return strip_punctuation(fold_digits(normalize_khmer(text)).lower())
+        normalized = normalize_khmer(text)
+        for misspelling, canonical in SPELLING_MAP.items():
+            normalized = normalized.replace(misspelling, canonical)
+        return strip_punctuation(fold_digits(normalized).lower())
 
     def segment(self, text: str) -> list[str]:
         """Split prepared text into words; non-Khmer runs stay whole."""

@@ -76,6 +76,11 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(fold_digits("ឆ្នាំ២០១៥abc១២ខ្មែរ"), "ឆ្នាំ 2015 abc 12 ខ្មែរ")
         self.assertEqual(strip_punctuation("ច្បាប់។ខ្មែរ៕៖ + $"), "ច្បាប់ ខ្មែរ      ")
 
+    def test_spelling_map_is_shared_by_documents_and_queries(self):
+        analyzer = Analyzer(tokenizer="syllable_ngrams")
+        self.assertEqual(analyzer.prepare("សំរាក"), analyzer.prepare("សម្រាក"))
+        self.assertEqual(analyzer.analyze("សំរាក"), analyzer.analyze("សម្រាក"))
+
     def test_legal_words_are_kept_and_stopwords_removed(self):
         analyzer = Analyzer()
         tokens = analyzer.analyze("មាត្រា១២ ABC២៣ ត្រូវ មិន ហាម អាច ឬ សិទ្ធិ កាតព្វកិច្ច")
@@ -105,6 +110,7 @@ class SavedIndexTests(unittest.TestCase):
         self.rows = [
             {"article_id": "a-1", "title": "Labour Law", "article_number": 1, "text": "leave leave wage"},
             {"article_id": "a-2", "title": "Road Law", "article_number": 2, "text": "helmet"},
+            {"article_id": "a-3", "title": "Rest Law", "article_number": 3, "text": "សំរាក"},
         ]
         self.write(self.rows)
         self.analyzer = Analyzer(tokenizer="syllable_ngrams")
@@ -121,6 +127,23 @@ class SavedIndexTests(unittest.TestCase):
         self.assertEqual((result["article_id"], result["title"]), ("a-1", "Labour Law"))
         self.assertEqual(result["article_text"], "leave leave wage")
         self.assertEqual(result["matched_terms"], ["leave"])
+
+    def test_title_terms_are_indexed_and_searchable(self):
+        searcher = self.searcher()
+        self.assertIn("labour", searcher.index.postings)
+        results = searcher.search("Labour")
+        self.assertEqual([result["article_id"] for result in results], ["a-1"])
+        self.assertEqual(results[0]["matched_terms"], ["labour"])
+
+    def test_law_article_query_routes_to_exact_article(self):
+        results = self.searcher().search("Labour Law + article 1")
+        self.assertEqual([result["article_id"] for result in results], ["a-1"])
+        self.assertTrue(results[0]["exact_match"])
+
+    def test_spelling_variant_matches_indexed_article(self):
+        searcher = self.searcher()
+        self.assertEqual(searcher.search("សម្រាក")[0]["article_id"], "a-3")
+        self.assertEqual(searcher.search("សំរាក")[0]["article_id"], "a-3")
 
     def test_queries_with_nothing_to_match(self):
         searcher = self.searcher()

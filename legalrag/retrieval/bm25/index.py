@@ -85,11 +85,17 @@ class BM25:
         length_factor = 1 - self.b + self.b * document_length / self.average_length
         return self.idf(term) * frequency * (self.k1 + 1) / (frequency + self.k1 * length_factor)
 
-    def scores(self, query_tokens: Iterable[str]) -> dict[str, float]:
+    def scores(
+        self,
+        query_tokens: Iterable[str],
+        candidate_ids: set[str] | None = None,
+    ) -> dict[str, float]:
         """Score only documents that share a term with the query."""
         scores: dict[str, float] = {}
         for term, query_frequency in Counter(query_tokens).items():
             for document_id, frequency in self.index.postings.get(term, {}).items():
+                if candidate_ids is not None and document_id not in candidate_ids:
+                    continue
                 value = self.term_score(term, frequency, self.index.document_lengths[document_id])
                 scores[document_id] = scores.get(document_id, 0.0) + query_frequency * value
         return scores

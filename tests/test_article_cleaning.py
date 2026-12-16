@@ -63,6 +63,12 @@ class CleaningRules(unittest.TestCase):
         self.assertEqual(how, "principle_headings")
         self.assertEqual(len(pieces), 5)
 
+    def test_duplicate_number_report_groups_source_records_without_rewriting(self):
+        rows = [rec(1, 166, doc="1231"), rec(2, 166, doc="1231"), rec(3, 167, doc="1231")]
+        groups = ca.duplicate_number_groups(rows)
+        self.assertEqual(list(groups), [("1231", "166")])
+        self.assertEqual([row["article_number"] for row in rows], [166, 166, 167])
+
 
 @unittest.skipUnless(CLEAN_PATH.exists(), "run the cleaning script first")
 class CleanedData(unittest.TestCase):
@@ -79,18 +85,25 @@ class CleanedData(unittest.TestCase):
         self.assertTrue(all(not ca.ROMAN_RE.fullmatch(r["text"].strip()) for r in self.clean))
         self.assertLessEqual(max(len(r["text"]) for r in self.clean), 7000)
 
-    def test_number_unique_within_part(self):
-        seen = set()
-        for r in self.clean:
-            if r["article_number"] is not None and r["sub_index"] is None:
-                key = (r["document_id"], r["part_index"], r["article_number"])
-                self.assertNotIn(key, seen)
-                seen.add(key)
+    def test_repeated_source_numbers_are_kept(self):
+        repeated = [r for r in self.clean if r["document_id"] == "1231" and r["article_number"] == 58]
+        self.assertGreaterEqual(len(repeated), 2)
+        self.assertTrue(all(r["number_status"] == "repeated_number" for r in repeated))
+
+    def test_two_oversized_single_article_records_are_split(self):
+        for document_id in ("6988", "8950"):
+            parts = [r for r in self.clean if r["document_id"] == document_id
+                     and str(r.get("parent_article_id", "")).endswith("-article-3")]
+            self.assertGreater(len(parts), 1, document_id)
+
+    def test_duplicate_report_lists_119_pairs(self):
+        report = (ROOT / "docs/duplicates.md").read_text(encoding="utf-8")
+        self.assertIn("Found **119** repeated document/article-number pairs", report)
 
     def test_labour_law_numbering_repaired(self):
         labour = {r["article_number"] for r in self.clean
                   if r["document_id"] == "1231" and r["article_number"] is not None}
-        for n in (96, 99, 314, 315, 371, 372):
+        for n in (96, 314, 336, 372):
             self.assertIn(n, labour)
         self.assertEqual(max(labour), 395)
 

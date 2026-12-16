@@ -97,6 +97,11 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(analyzer.prepare("សំរាក"), analyzer.prepare("សម្រាក"))
         self.assertEqual(analyzer.analyze("សំរាក"), analyzer.analyze("សម្រាក"))
 
+    def test_stopwords_are_unchanged_by_prepare(self):
+        analyzer = Analyzer(tokenizer="syllable_ngrams")
+        changed = sorted(word for word in analyzer.stopwords if analyzer.prepare(word) != word)
+        self.assertEqual(changed, [], f"stopwords changed by prepare(): {changed}")
+
     def test_legal_words_are_kept_and_stopwords_removed(self):
         analyzer = Analyzer()
         tokens = analyzer.analyze("មាត្រា១២ ABC២៣ ត្រូវ មិន ហាម អាច ឬ សិទ្ធិ កាតព្វកិច្ច")

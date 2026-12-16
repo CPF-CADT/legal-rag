@@ -9,7 +9,14 @@ from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from legalrag.retrieval.bm25 import BM25, Analyzer, BM25Searcher, InvertedIndex, build_index
+from legalrag.retrieval.bm25 import (
+    Analyzer,
+    BM25,
+    BM25Retriever,
+    BM25Searcher,
+    InvertedIndex,
+    build_index,
+)
 from legalrag.retrieval.bm25.analyzer import (
     _normalized_code_sha256,
     fold_digits,
@@ -162,6 +169,17 @@ class SavedIndexTests(unittest.TestCase):
             searcher.search("leave", top_k=-1)
         with self.assertRaises(ValueError):
             searcher.explain("leave", "missing")
+
+    def test_filter_matching_nothing_returns_no_results(self):
+        retriever = BM25Retriever(
+            self.articles_path.parent,
+            articles_path=self.articles_path,
+            index_dir=self.index_dir,
+        )
+        self.assertEqual(
+            retriever.search("leave", filters={"title": "No such law"}),
+            [],
+        )
 
     def test_parameters_change_without_rebuilding(self):
         first = self.searcher().search("leave")[0]["score"]

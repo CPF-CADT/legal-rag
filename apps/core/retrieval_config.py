@@ -57,6 +57,11 @@ class PipelineConfig:
     def bm25_path(self) -> Path:
         return self.output_dir / "bm25.sqlite3"
 
+    @property
+    def tfidf_path(self) -> Path:
+        """Persistent article-level TF-IDF index used for lexical experiments."""
+        return self.output_dir / "tfidf.sqlite3"
+
     def create_output_dirs(self) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_path.mkdir(parents=True, exist_ok=True)

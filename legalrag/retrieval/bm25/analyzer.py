@@ -6,15 +6,16 @@ import hashlib
 import unicodedata
 from collections.abc import Mapping, Sequence
 from functools import partial
+from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-import regex
-
 from legalrag.retrieval import normalization
 from legalrag.retrieval.cleaning import KHMER_DIGITS
 from legalrag.retrieval.normalization import normalize_khmer
+
+regex = import_module("regex")
 
 TOKENIZERS = ("khmercut", "khmernltk", "syllable_ngrams")
 DEFAULT_STOPWORDS = Path(__file__).with_name("stopwords_km.txt")
@@ -93,10 +94,9 @@ class Analyzer:
         self.stopwords = read_stopwords(Path(stopword_path))
         self._backend = None
         if tokenizer == "khmercut":
-            from khmercut import tokenize
-            self._backend = tokenize
+            self._backend = import_module("khmercut").tokenize
         elif tokenizer == "khmernltk":
-            from khmernltk import word_tokenize
+            word_tokenize = import_module("khmernltk").word_tokenize
             self._backend = partial(word_tokenize, return_tokens=True)
 
     def document_text(self, article: Mapping[str, Any]) -> str:
@@ -116,9 +116,12 @@ class Analyzer:
         if self.tokenizer == "syllable_ngrams":
             return syllable_ngrams(text, self.syllable_ngram_min, self.syllable_ngram_max)
         tokens: list[str] = []
+        backend = self._backend
+        if backend is None:
+            raise RuntimeError("Tokenizer backend is not initialized")
         for run in regex.findall(SCRIPT_RUN_PATTERN, text):
             if regex.search(r"\p{Script=Khmer}", run):
-                tokens.extend(token for token in self._backend(run) if token.strip())
+                tokens.extend(token for token in backend(run) if token.strip())
             else:
                 tokens.append(run)
         return tokens

@@ -62,3 +62,17 @@ The main uncertainties are:
   incorrect text.
 - **Text-generation models:** models may have limited support legal terminology for
   Khmer.
+
+## 6. BM25 keyword search
+
+Run from the repository root:
+
+```bash
+python -m legalrag.retrieval.bm25 build                      # writes data/bm25/
+python -m legalrag.retrieval.bm25 search "ទោសលួច" --top-k 5
+python -m legalrag.retrieval.bm25 explain "ទោសលួច" "core-Criminal Code-357"
+python -m unittest discover -s tests
+```
+
+Rebuild after changing `data/articles.jsonl`, the stopwords or the tokenizer.
+The web app and Telegram bot still use dense retrieval only.

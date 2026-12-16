@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "data-pipeline"))
 
-from apps.core.shared.normalization import normalize_khmer
+from legalrag.retrieval.normalization import normalize_khmer
 
 
 def normalize_for_match(value: object) -> str:

@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
-from apps.core.retrieval_config import PipelineConfig
-from apps.core.shared.normalization import normalize_khmer
+from transformers import AutoTokenizer
 
-from apps.core.shared.cleaning import (
+from .config import PipelineConfig
+from legalrag.retrieval.normalization import normalize_khmer
+
+from legalrag.retrieval.cleaning import (
     clean_line,
     clean_multiline_text,
     clean_title,
@@ -128,8 +131,11 @@ def parse_document(text: str) -> tuple[str, list[dict[str, Any]], list[dict[str,
 
 def clean_text(value: Any) -> str:
     value = unicodedata.normalize("NFC", str(value or ""))
-    value = value.replace("\u200b", "").replace("\u200c", "").replace("\u200d", "")
-    return "\n".join(line.rstrip() for line in value.splitlines()).strip()
+    value = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", value)
+    value = re.sub(r"[ \t\f\v]+", " ", value)
+    value = re.sub(r" *\n *", "\n", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
 
 
 def write_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
@@ -197,59 +203,66 @@ def prepare_articles(
     write_jsonl(config.article_path, records)
     return records
 
+TOKENIZER_NAME = "BAAI/bge-m3"  # must match your embedding model
+MAX_TOKENS = 450  # header + chunk
 
-def recursive_split(
-    text: str, token_count: Callable[[str], int], budget: int, level: int = 0
-) -> list[str]:
-    """Split text recursively while preserving legal structure where possible."""
-    text = text.strip()
-    if not text:
-        return []
-    if token_count(text) <= budget:
-        return [text]
-    separators = [r"\n\n+", r"\n+", r"(?<=[។៕?!])\s+", r"\s+"]
-    if level < len(separators):
-        units = [part.strip() for part in re.split(separators[level], text) if part.strip()]
-        if len(units) > 1:
-            chunks: list[str] = []
-            current = ""
-            for unit in units:
-                candidate = f"{current} {unit}".strip() if current else unit
-                if current and token_count(candidate) > budget:
-                    chunks.append(current)
-                    current = unit
-                else:
-                    current = candidate
-            if current:
-                chunks.append(current)
-            if all(token_count(chunk) <= budget for chunk in chunks):
-                return chunks
-            return [piece for chunk in chunks for piece in recursive_split(chunk, token_count, budget, level + 1)]
-        return recursive_split(text, token_count, budget, level + 1)
-    chunks: list[str] = []
-    current = ""
-    for character in text:
-        candidate = current + character
-        if current and token_count(candidate) > budget:
-            chunks.append(current)
-            current = character
-        else:
-            current = candidate
-    if current:
-        chunks.append(current)
-    return chunks
+# Khmer vowels and signs that must stay with the previous character
+DEPENDENT = {chr(c) for c in range(0x17B4, 0x17D4)} | {"\u17dd"}
 
 
-def build_chunks(articles: list[dict[str, Any]], config: PipelineConfig) -> list[dict[str, Any]]:
-    """Create structure-preserving, token-aware embedding chunks."""
-    from transformers import AutoTokenizer
+@lru_cache(maxsize=1)
+def _tokenizer():
+    return AutoTokenizer.from_pretrained(TOKENIZER_NAME)
 
-    tokenizer = AutoTokenizer.from_pretrained(config.model_name)
-    tokenizer.model_max_length = 10**9
 
-    def token_count(text: str) -> int:
-        return len(tokenizer.encode(text, add_special_tokens=False))
+def _count(text: str) -> int:
+    return len(_tokenizer().encode(text))
 
+
+def _safe_cut(text: str, start: int, limit: int) -> int:
+    """Cut at a space if possible, never inside a Khmer character cluster."""
+    for i in range(limit, start + (limit - start) // 2, -1):
+        if text[i - 1] in " \u200b":
+            return i
+    i = limit
+    while i > start + 1 and (text[i] in DEPENDENT or text[i - 1] == "\u17d2"):
+        i -= 1
+    return i
+
+
+def _split_units(body: str, budget: int, count) -> list[tuple[int, int]]:
+    """Split only at source lines and Khmer sentence terminators."""
+    units = []
+    for match in re.finditer(r"[^។៕\n]+[។៕\n]*|[។៕\n]+", body):
+        stack = [match.span()]
+        while stack:
+            s, e = stack.pop()
+            if count(body[s:e]) > budget:
+                raise ValueError("A single line/sentence exceeds the BGE-M3 token budget; cannot split without cutting a sentence")
+            units.append((s, e))
+    return units
+
+
+def _chunk_spans(body: str, budget: int, count) -> list[tuple[int, int]]:
+    """Keep short text whole; otherwise group units with 1-unit overlap."""
+    if count(body) <= budget:
+        return [(0, len(body))]
+    spans, current = [], []
+    for unit in _split_units(body, budget, count):
+        if current and count(body[current[0][0] : unit[1]]) > budget:
+            spans.append((current[0][0], current[-1][1]))
+            current = current[-1:]  # overlap
+            if count(body[current[0][0] : unit[1]]) > budget:
+                current = []  # overlap won't fit
+        current.append(unit)
+    spans.append((current[0][0], current[-1][1]))
+    return [(s, e) for s, e in spans if body[s:e].strip()]
+
+
+def build_chunks(
+    articles: list[dict[str, Any]], config: PipelineConfig
+) -> list[dict[str, Any]]:
+    """Article-first chunking: split only articles that exceed MAX_TOKENS."""
     chunks: list[dict[str, Any]] = []
     for article in articles:
         prefix = " | ".join(
@@ -257,22 +270,36 @@ def build_chunks(articles: list[dict[str, Any]], config: PipelineConfig) -> list
             for value in [article.get("title"), article.get("article_number")]
             if value is not None and value != ""
         )
-        budget = max(1, config.max_chunk_tokens - token_count(prefix))
-        pieces = recursive_split(article["text"], token_count, budget)
-        for index, piece in enumerate(pieces, start=1):
-            chunks.append({
-                "chunk_id": f"{article['article_id']}-chunk-{index}",
-                "article_id": article["article_id"],
-                "document_id": article["document_id"],
-                "article_number": article["article_number"],
-                "title": article["title"],
-                "domain": article.get("domain", ""),
-                "source_url": article["source_url"],
-                "pdf_url": article["pdf_url"],
-                "chunk_index": index,
-                "chunk_count": len(pieces),
-                "text": piece,
-                "search_text": f"{prefix}\n{piece}".strip(),
-            })
-    write_jsonl(config.chunk_path, chunks)
+        body = clean_text(str(article["text"]).replace("\r\n", "\n").replace("\r", "\n"))
+        if not body:
+            continue
+
+        count_with_header = lambda value: _count(clean_text(f"{prefix}\n{value}"))
+        if count_with_header("") > MAX_TOKENS:
+            raise ValueError(f"Article header exceeds {MAX_TOKENS} BGE-M3 tokens: {article['article_id']}")
+        spans = _chunk_spans(body, MAX_TOKENS, count_with_header)
+
+        for index, (start, end) in enumerate(spans, start=1):
+            piece = body[start:end].strip()
+            search_text = clean_text(f"{prefix}\n{piece}")
+            chunks.append(
+                {
+                    "chunk_id": f"{article['article_id']}-chunk-{index}",
+                    "article_id": article["article_id"],
+                    "document_id": article["document_id"],
+                    "article_number": article["article_number"],
+                    "title": article["title"],
+                    "domain": article.get("domain", ""),
+                    "source_url": article["source_url"],
+                    "pdf_url": article["pdf_url"],
+                    "chunk_index": index,
+                    "chunk_count": len(spans),
+                    "char_start": start,
+                    "char_end": end,
+                    "page_number": article.get("page_number"),
+                    "text": piece,
+                    "search_text": search_text,
+                }
+            )
+
     return chunks

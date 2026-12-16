@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from apps.core.bm25.sqlite_retriever import BM25Retriever
+from legalrag.retrieval.bm25 import BM25Retriever
 
 
 def evaluate(retriever: BM25Retriever, cases: list[dict[str, Any]], k: int = 5) -> dict[str, float]:

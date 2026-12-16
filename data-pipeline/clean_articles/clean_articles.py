@@ -3,11 +3,14 @@
 Input : data/articles.jsonl            (4,878 records, 49 documents)
 Output: data/articles.clean.jsonl      searchable records only
         data/articles.excluded.jsonl   removed records, each with a reason (audit trail)
+        data/articles.changes.jsonl    per-source before/after mapping with text hashes
         data/cleaning_report.json      counts per rule, per document
         data/document_status.csv       one row per document, legal-status candidates
+        docs/duplicates.md             repeated source article numbers for review
 
 Nothing is deleted silently: every dropped record goes to articles.excluded.jsonl,
-every changed number keeps its original in `article_number_raw`.
+every changed number keeps its original in `article_number_raw`, and repeated source
+article numbers are preserved and reported without renumbering.
 
 Run from the repo root:
     python data-pipeline/clean_articles/clean_articles.py
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import statistics
@@ -406,6 +410,87 @@ def rebuild_search_text(r: dict) -> str:
     return "\n".join(x for x in (r["title"], num, r["text"]) if x)
 
 
+def duplicate_number_groups(rows: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    """Return document/article-number groups repeated in the source records."""
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for row in rows:
+        number = to_int(row.get("article_number"))
+        if number is not None:
+            groups[(str(row["document_id"]), str(number))].append(row)
+    return {key: members for key, members in groups.items() if len(members) > 1}
+
+
+def write_duplicate_report(path: Path, groups: dict[tuple[str, str], list[dict]]) -> None:
+    """Write a review-only report of repeated source labels; do not change the labels."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# Repeated article numbers",
+        "",
+        f"Found **{len(groups)}** repeated document/article-number pairs in `data/articles.jsonl`.",
+        "These are a review list only. The cleaning pipeline preserves each source `article_number`.",
+        "",
+        "| Document ID | Article number | Source records |",
+        "| --- | ---: | --- |",
+    ]
+    for (document_id, number), members in sorted(groups.items(), key=lambda item: (item[0][0], int(item[0][1]))):
+        record_ids = ", ".join(str(row.get("article_id", "")) for row in members)
+        safe_document_id = document_id.replace("|", "\\|")
+        safe_record_ids = record_ids.replace("|", "\\|")
+        lines.append(f"| {safe_document_id} | {number} | {safe_record_ids} |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_change_log(path: Path, rows: list[dict], clean: list[dict], excluded: list[dict]) -> int:
+    """Log each source mapping and change reason, with text hashes and previews."""
+    def snapshot(row: dict) -> dict:
+        snapshot_row = {key: value for key, value in row.items()
+                        if key not in {"text", "search_text", "preamble"}}
+        for key in ("text", "search_text", "preamble"):
+            value = str(row.get(key, ""))
+            snapshot_row[f"{key}_chars"] = len(value)
+            snapshot_row[f"{key}_sha256"] = hashlib.sha256(value.encode("utf-8")).hexdigest()
+            if value:
+                snapshot_row[f"{key}_preview"] = value[:160]
+        return snapshot_row
+
+    clean_by_source: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for row in clean:
+        clean_by_source[(str(row["document_id"]), str(row.get("parent_article_id", "")))].append(row)
+    excluded_by_source = {
+        (str(row["document_id"]), str(row["article_id"])): row for row in excluded
+    }
+    merged_into: dict[tuple[str, str], str] = {}
+    for row in clean:
+        for flag in row.get("clean_flags", []):
+            if str(flag).startswith("merged_fragment:"):
+                merged_id = str(flag).split(":", 1)[1]
+                merged_into[(str(row["document_id"]), merged_id)] = str(row.get("parent_article_id", ""))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    events = 0
+    with path.open("w", encoding="utf-8") as stream:
+        for original in rows:
+            key = (str(original["document_id"]), str(original["article_id"]))
+            removed = excluded_by_source.get(key)
+            outputs = clean_by_source.get(key, [])
+            if removed is not None:
+                event = {"action": "removed", "source_article_id": key[1],
+                         "reason": removed["excluded_reason"], "before": snapshot(original), "after": None}
+            elif key in merged_into:
+                parent_id = merged_into[key]
+                parent_outputs = clean_by_source.get((key[0], parent_id), [])
+                event = {"action": "merged", "source_article_id": key[1],
+                         "merged_into": parent_id, "before": snapshot(original),
+                         "after": [snapshot(row) for row in parent_outputs]}
+            else:
+                event = {"action": "split" if len(outputs) > 1 else "cleaned",
+                         "source_article_id": key[1], "before": snapshot(original),
+                         "after": [snapshot(row) for row in outputs]}
+            stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+            events += 1
+    return events
+
+
 def run(root: Path) -> dict:
     src = root / "data" / "articles.jsonl"
     rows = [json.loads(line) for line in src.open(encoding="utf-8")]
@@ -413,6 +498,8 @@ def run(root: Path) -> dict:
     for r in rows:
         by_doc[r["document_id"]].append(r)
 
+    repeated_numbers = duplicate_number_groups(rows)
+    write_duplicate_report(root / "docs" / "duplicates.md", repeated_numbers)
     clean, excluded = [], []
     report = {"input_records": len(rows), "rules": Counter(), "per_document": {}}
     clean_by_doc: dict[str, list[dict]] = {}
@@ -434,17 +521,21 @@ def run(root: Path) -> dict:
 
         out_doc = []
         for part_index, part in enumerate(final_parts, start=1):
-            seen = set()
+            number_occurrences: Counter[str] = Counter()
             for k, r in enumerate(part):
                 r["part_index"] = part_index
                 n = r["article_number"]
-                if n is not None and (part_index, n) in seen:
-                    r["article_number"], r["number_status"] = None, "duplicate_number"
-                    report["rules"]["number:duplicate_number"] += 1
-                    n = None
-                if n is not None:
-                    seen.add((part_index, n))
+                source_number = to_int(r.get("article_number_raw", n))
+                if source_number is not None and (doc_id, str(source_number)) in repeated_numbers:
+                    # Keep a repeated source number exactly as provided; only annotate it.
+                    n = r["article_number"] = r.get("article_number_raw", n)
+                    r["number_status"] = "repeated_number"
+                    report["rules"]["number:repeated_kept"] += 1
                 base_uid = f"{doc_id}:p{part_index}:" + (f"a{n}" if n is not None else f"i{position(r)}")
+                number_key = str(to_int(n)) if n is not None else f"i{position(r)}"
+                number_occurrences[number_key] += 1
+                if number_occurrences[number_key] > 1:
+                    base_uid += f":repeat{number_occurrences[number_key]}"
                 text, removed = strip_running_headers(r["text"])
                 if removed:
                     r["text"] = text
@@ -495,6 +586,8 @@ def run(root: Path) -> dict:
         r["enacted_year"] = s["enacted_year"] or None
         r["is_searchable"] = True
 
+    change_log_count = write_change_log(root / "data" / "articles.changes.jsonl", rows, clean, excluded)
+
     with (root / "data" / "articles.clean.jsonl").open("w", encoding="utf-8") as fh:
         for r in clean:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -514,6 +607,8 @@ def run(root: Path) -> dict:
         "records_without_number": sum(1 for r in clean if r["article_number"] is None),
         "unresolved_by_document": dict(Counter(r["document_id"] for r in clean if r["number_status"] == "unresolved")),
         "uid_collisions": len(clean) - len({r["article_uid"] for r in clean}),
+        "repeated_article_number_groups": len(repeated_numbers),
+        "change_log_events": change_log_count,
         "rules": dict(report["rules"]),
     })
     (root / "data" / "cleaning_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -8,7 +8,7 @@ sentence-transformers==6.2.0
 khmer-viterbi-segmenter==0.3.2
 khmer-nltk==1.6
 khmercut==0.2.0
-regex>=2024.11.6
+regex==2026.12.10
 google-genai==3.0.0
 python-dotenv==1.2.4
 python-telegram-bot==22.8

@@ -5,11 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from legalrag.retrieval.bm25 import BM25Searcher
 
 
 def load_questions(path: Path = ROOT / "eval" / "questions.jsonl") -> list[dict[str, Any]]:
@@ -104,8 +108,6 @@ def main() -> None:
     parser.add_argument("--articles", type=Path, default=ROOT / "data" / "articles.clean.jsonl")
     parser.add_argument("--index-dir", type=Path, default=ROOT / "data" / "bm25")
     args = parser.parse_args()
-    from legalrag.retrieval.bm25 import BM25Searcher
-
     report = evaluate(BM25Searcher(args.index_dir, args.articles), load_questions(args.questions))
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

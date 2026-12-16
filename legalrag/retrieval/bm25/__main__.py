@@ -14,7 +14,7 @@ from .searcher import BM25Searcher, build_index
 
 def main() -> None:
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--articles", type=Path, default=PROJECT_ROOT / "data" / "articles.jsonl")
+    shared.add_argument("--articles", type=Path, default=PROJECT_ROOT / "data" / "articles.clean.jsonl")
     shared.add_argument("--index-dir", type=Path, default=PROJECT_ROOT / "data" / "bm25")
 
     parser = argparse.ArgumentParser(prog="python -m legalrag.retrieval.bm25", description=__doc__)

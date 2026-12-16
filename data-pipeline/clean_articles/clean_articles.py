@@ -466,6 +466,7 @@ def run(root: Path) -> dict:
                         rec["article_number"], rec["number_status"] = pn, "number_from_heading"
                         rec["article_uid"] = f"{doc_id}:p{part_index}:a{pn}"
                         rec["sub_index"] = None
+                    rec["article_id"] = rec["article_uid"]
                     rec["search_text"] = rebuild_search_text(rec)
                     rec["normalization_version"] = str(r.get("normalization_version", "")) + "+clean-v2"
                     out_doc.append(rec)

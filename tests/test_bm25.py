@@ -10,7 +10,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from legalrag.retrieval.bm25 import BM25, Analyzer, BM25Searcher, InvertedIndex, build_index
-from legalrag.retrieval.bm25.analyzer import fold_digits, strip_punctuation
+from legalrag.retrieval.bm25.analyzer import (
+    _normalized_code_sha256,
+    fold_digits,
+    strip_punctuation,
+)
 
 
 def naive_bm25(documents, query_tokens, k1=1.5, b=0.75):
@@ -72,6 +76,11 @@ class ScoringTests(unittest.TestCase):
 
 
 class AnalyzerTests(unittest.TestCase):
+    def test_code_hash_ignores_crlf_vs_lf(self):
+        lf = b"def tokenize():\n    return []\n"
+        crlf = lf.replace(b"\n", b"\r\n")
+        self.assertEqual(_normalized_code_sha256(lf), _normalized_code_sha256(crlf))
+
     def test_digits_and_punctuation(self):
         self.assertEqual(fold_digits("ឆ្នាំ២០១៥abc១២ខ្មែរ"), "ឆ្នាំ 2015 abc 12 ខ្មែរ")
         self.assertEqual(strip_punctuation("ច្បាប់។ខ្មែរ៕៖ + $"), "ច្បាប់ ខ្មែរ      ")

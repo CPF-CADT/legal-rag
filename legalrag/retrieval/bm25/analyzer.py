@@ -28,6 +28,11 @@ SYLLABLE_PATTERN = r"[ក-ឳ](?:្[ក-ឳ]|[឴-៑៓៝])*|."
 SCRIPT_RUN_PATTERN = r"[\p{Script=Khmer}\p{M}]+|[^\p{Script=Khmer}\p{M}\s]+"
 
 
+def _normalized_code_sha256(source: bytes) -> str:
+    """Hash source independent of Windows or Unix newline encoding."""
+    return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def read_stopwords(path: Path) -> frozenset[str]:
     """Read one word per line, ignoring blank and comment lines."""
     words = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()
@@ -157,7 +162,7 @@ class Analyzer:
             "stopwords": sorted(self.stopwords),
             "unicode_database_version": unicodedata.unidata_version,
             "package_versions": {package: version(package) for package in packages},
-            "code_sha256": hashlib.sha256(code).hexdigest(),
+            "code_sha256": _normalized_code_sha256(code),
         }
 
     def assert_compatible(self, saved: Mapping[str, Any]) -> None:

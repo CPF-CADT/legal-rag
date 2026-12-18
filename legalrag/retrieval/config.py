@@ -1,4 +1,4 @@
-"""Runtime configuration for dense retrieval."""
+"""Runtime configuration for legal article retrieval."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +8,10 @@ from pathlib import Path
 class RetrievalConfig:
     project_root: Path
     model_name: str = "BAAI/bge-m3"
-    collection_name: str = "legal_dense_bge_m3_450"
+    rerank_enabled: bool = True
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_batch_size: int = 8
+    reranker_max_length: int = 1024
 
     @property
     def data_dir(self) -> Path:
@@ -19,13 +22,33 @@ class RetrievalConfig:
         return self.data_dir / "dense_retrieval"
 
     @property
+    def corpus_path(self) -> Path:
+        return self.data_dir / "articles.jsonl"
+
+    @property
     def article_path(self) -> Path:
-        return self.output_dir / "articles.jsonl"
+        return self.corpus_path
+
+    @property
+    def stopwords_path(self) -> Path:
+        return self.data_dir / "stopwords_km.txt"
 
     @property
     def documents_csv(self) -> Path:
         return self.data_dir / "khmer_legals_source.csv"
 
     @property
-    def chroma_path(self) -> Path:
-        return self.output_dir / "chroma_db"
+    def faiss_path(self) -> Path:
+        return self.output_dir / "faiss"
+
+    @property
+    def faiss_manifest_path(self) -> Path:
+        return self.faiss_path / "manifest.json"
+
+    @property
+    def bm25_path(self) -> Path:
+        return self.data_dir / "bm25"
+
+    @property
+    def tfidf_path(self) -> Path:
+        return self.output_dir / "tfidf.sqlite3"

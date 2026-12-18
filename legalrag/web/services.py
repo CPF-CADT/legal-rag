@@ -22,7 +22,7 @@ def to_search_item(result: dict[str, Any]) -> SearchItem:
         article_text=str(result.get("article_text", "")),
         source_url=str(result.get("source_url", "")),
         pdf_url=str(result.get("pdf_url", "")),
-        score=float(result.get("best_similarity", 0.0)),
+        score=float(result.get("hybrid_score", result.get("best_similarity", result.get("bm25_score", 0.0)))),
         matched_chunks=[
             MatchedChunk(
                 chunk_id=str(chunk.get("chunk_id", "")),

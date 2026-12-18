@@ -17,6 +17,7 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
+<<<<<<< HEAD
 try:
     from .article_ids import assign_article_ids
     from .compat import PipelineConfig, tokenize
@@ -25,6 +26,16 @@ except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
     from article_ids import assign_article_ids
     from compat import PipelineConfig, tokenize
     from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
+=======
+from legalrag.retrieval.articles import load_articles
+from legalrag.retrieval.bm25 import Analyzer
+from legalrag.retrieval.config import RetrievalConfig
+
+try:
+    from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
+except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
+    from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
 
 
 def sha256(path: Path) -> str:
@@ -36,6 +47,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+<<<<<<< HEAD
 def _article_title_text(article: dict[str, object]) -> str:
     """Return title and structural metadata fields for field-weighted scoring."""
     return " ".join(
@@ -85,12 +97,15 @@ def _read_articles(path: Path) -> list[dict[str, object]]:
 
 
 def build_index(config: PipelineConfig | None = None) -> Path:
+=======
+def build_index(config: RetrievalConfig | None = None) -> Path:
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     """Create a SQLite index with L2-normalized TF-IDF document vectors."""
-    config = config or PipelineConfig(project_root=Path.cwd())
+    config = config or RetrievalConfig(project_root=Path.cwd())
     if not config.article_path.exists():
         raise FileNotFoundError(f"articles.jsonl is required: {config.article_path}")
 
-    articles = _read_articles(config.article_path)
+    articles = load_articles(config)
     if not articles:
         raise ValueError("articles.jsonl does not contain any article records")
 
@@ -99,6 +114,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
     if temporary_path.exists():
         temporary_path.unlink()
 
+<<<<<<< HEAD
     article_ids = assign_article_ids(articles)
     title_token_rows = [tokenize(_article_title_text(article)) for article in articles]
     body_token_rows = [tokenize(_article_body_text(article)) for article in articles]
@@ -106,6 +122,10 @@ def build_index(config: PipelineConfig | None = None) -> Path:
         title_tokens + body_tokens
         for title_tokens, body_tokens in zip(title_token_rows, body_token_rows)
     ]
+=======
+    analyzer = Analyzer(project_root=config.project_root)
+    token_rows = [analyzer.analyze_document(article) for article in articles.values()]
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     document_frequency: Counter[str] = Counter()
     for tokens in token_rows:
         document_frequency.update(set(tokens))
@@ -155,7 +175,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
             "INSERT INTO documents(row_id, article_id, text) VALUES (?, ?, ?)",
             (
                 (row_id, article_id, str(article.get("text", "")))
-                for row_id, (article, article_id) in enumerate(zip(articles, article_ids), start=1)
+                for row_id, (article_id, article) in enumerate(articles.items(), start=1)
             ),
         )
         connection.executemany(
@@ -186,7 +206,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
 
         metadata = {
             "tfidf_version": TFIDF_VERSION,
-            "tokenizer_version": TOKENIZER_VERSION,
+            "analyzer_config": json.dumps(analyzer.config(), sort_keys=True),
             "articles_sha256": sha256(config.article_path),
             "document_count": str(document_count),
             "term_count": str(len(document_frequency)),

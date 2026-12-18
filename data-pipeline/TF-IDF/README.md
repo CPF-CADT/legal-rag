@@ -22,9 +22,9 @@ When a user searches for a word such as `តុលាការ` (court), TF-IDF 
 
 | File or folder | What it does |
 | --- | --- |
-| `data/dense_retrieval/articles.jsonl` | Input corpus. One cleaned legal article per line. This is the only required data input. |
-| `data-pipeline/bm25/tokenizer.py` | Shared Khmer tokenizer, normalization, and stopword handling. TF-IDF uses this so its comparison with BM25 is fair. |
-| `data-pipeline/bm25/stopword-candidate.txt` | Khmer stopword list used by the shared tokenizer. |
+| `data/articles.jsonl` | Shared legal corpus. The pipeline supports article rows and nested book rows. |
+| `legalrag/retrieval/bm25/analyzer.py` | Shared Khmer tokenizer, normalization, and stopword handling. TF-IDF uses this so its comparison with BM25 is fair. |
+| `data/stopwords_km.txt` | Khmer stopword list used by the shared tokenizer. |
 | `data-pipeline/TF-IDF/sqlite_index.py` | Reads articles, creates TF-IDF weights, and saves the SQLite index. |
 | `data-pipeline/TF-IDF/pipeline.py` | Command-line entry point that builds the index. |
 | `data-pipeline/TF-IDF/retriever.py` | Loads the TF-IDF index and searches it. |
@@ -36,7 +36,7 @@ When a user searches for a word such as `តុលាការ` (court), TF-IDF 
 Make sure this file exists:
 
 ```text
-data/dense_retrieval/articles.jsonl
+data/articles.jsonl
 ```
 
 It must contain cleaned article records. For example, one line should look similar to this:
@@ -45,7 +45,7 @@ It must contain cleaned article records. For example, one line should look simil
 {"document_id": "1", "article_number": 78, "title": "Law title", "text": "Article content"}
 ```
 
-If you replace or edit `articles.jsonl`, build the TF-IDF index again.
+Rebuild the TF-IDF index after editing `articles.jsonl` or `stopwords_km.txt`.
 
 ## Build the TF-IDF database
 
@@ -58,7 +58,6 @@ Open PowerShell in the project root and run:
 Expected result:
 
 ```text
-Indexed articles: ...
 Built TF-IDF index: ...\data\dense_retrieval\tfidf.sqlite3
 ```
 
@@ -102,8 +101,4 @@ Both methods use the same cleaned articles, Khmer tokenizer, stopwords, and arti
 | BM25 | Keyword ranking with term-frequency and document-length adjustments. |
 | TF-IDF | Cosine similarity between the query's and article's keyword-weight vectors. |
 
-To decide which is better, prepare judged queries with their correct article IDs and compare Hit@5, Recall@5, and MRR@3. See [docs/TF_IDF_PIPELINE.md](../../docs/TF_IDF_PIPELINE.md) for the short project-level pipeline reference.
-
-## Common issue
-
-If the notebook reports `No module named 'khmer_segmenter'`, restart the kernel and run the setup cell again. The TF-IDF retriever now falls back to normalized search without optional typo correction, so search can continue. Using the project `.venv` is still recommended.
+To decide which is better, prepare judged queries with their correct article IDs and compare Hit@5, Recall@5, and MRR@3.

@@ -4,9 +4,20 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
+<<<<<<< HEAD
 def evaluate(retriever: Any, cases: list[dict[str, Any]], k: int = 5) -> dict[str, float]:
+=======
+from legalrag.retrieval.bm25 import BM25Searcher
+
+
+class Retriever(Protocol):
+    def search(self, query: str, *, candidate_count: int, top_k: int) -> list[dict[str, Any]]: ...
+
+
+def evaluate(retriever: Retriever, cases: list[dict[str, Any]], k: int = 5) -> dict[str, float]:
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     judged = [case for case in cases if case.get("relevant_articles")]
     if not judged:
         return {"queries": 0.0, "recall_at_k": 0.0, "mrr": 0.0}
@@ -44,5 +55,9 @@ if __name__ == "__main__":
 
     root = Path.cwd()
     cases = json.loads((root / "experiments/evaluation/bm25_queries.json").read_text(encoding="utf-8"))
+<<<<<<< HEAD
     retriever = BM25Searcher.load(root / "data" / "dense_retrieval" / "bm25_index")
+=======
+    retriever = BM25Searcher(root)
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     print(json.dumps(evaluate(retriever, cases), ensure_ascii=False, indent=2))

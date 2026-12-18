@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import sqlite3
@@ -18,6 +17,7 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
+<<<<<<< HEAD
 try:
     from .article_ids import assign_article_ids
     from .compat import PipelineConfig, normalize_khmer, tokenize
@@ -34,11 +34,24 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+=======
+from legalrag.retrieval.articles import load_articles
+from legalrag.retrieval.bm25 import Analyzer
+from legalrag.retrieval.config import RetrievalConfig
+
+try:
+    from .constants import TFIDF_VERSION
+    from .sqlite_index import sha256
+except ImportError:  # Allow use after adding this folder directly to sys.path.
+    from constants import TFIDF_VERSION
+    from sqlite_index import sha256
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
 
 
 class TFIDFRetriever:
     """Search article vectors using cosine similarity over TF-IDF weights."""
 
+<<<<<<< HEAD
     def __init__(
         self,
         project_root: Path,
@@ -49,6 +62,11 @@ class TFIDFRetriever:
     ) -> None:
         self.config = config or PipelineConfig(project_root=project_root)
         self._default_field_weights = self._resolve_field_weights(title_weight, text_weight)
+=======
+    def __init__(self, project_root: Path, config: RetrievalConfig | None = None) -> None:
+        self.config = config or RetrievalConfig(project_root=project_root)
+        self._analyzer = Analyzer(project_root=self.config.project_root)
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
         self._connection: sqlite3.Connection | None = None
         self._articles: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
@@ -84,31 +102,27 @@ class TFIDFRetriever:
         metadata = dict(connection.execute("SELECT key, value FROM index_metadata"))
         compatible = (
             metadata.get("tfidf_version") == TFIDF_VERSION
-            and metadata.get("tokenizer_version") == TOKENIZER_VERSION
+            and metadata.get("analyzer_config") == json.dumps(self._analyzer.config(), sort_keys=True)
             and metadata.get("index_unit") == "article"
         )
         current_corpus = self.config.article_path.exists() and sha256(self.config.article_path)
         if not compatible or metadata.get("articles_sha256") != current_corpus:
             connection.close()
             raise RuntimeError("TF-IDF index is stale or incompatible; rebuild it from articles.jsonl")
-        articles = [
-            json.loads(line)
-            for line in self.config.article_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        self._articles = {
-            article_id: article
-            for article_id, article in zip(assign_article_ids(articles), articles)
-        }
+        self._articles = load_articles(self.config)
         self._connection = connection
 
+<<<<<<< HEAD
     def _score_variant(
         self,
         query: str,
         field_weights: tuple[float, float] | None = None,
     ) -> dict[str, tuple[float, float | None, float | None]]:
+=======
+    def _score(self, query: str) -> dict[str, float]:
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
         assert self._connection is not None
-        counts = Counter(tokenize(query))
+        counts = Counter(self._analyzer.analyze(query))
         if not counts:
             return {}
         placeholders = ", ".join("?" for _ in counts)
@@ -176,6 +190,7 @@ class TFIDFRetriever:
                 weighted_scores[article_id] = (combined, t_score, b_score)
         return weighted_scores
 
+<<<<<<< HEAD
     @staticmethod
     def _query_variants(query: str) -> tuple[str, ...]:
         """Normalize the query before tokenization."""
@@ -212,6 +227,14 @@ class TFIDFRetriever:
                     best_scores[article_id] = score_tuple
         limit = max(candidate_count, top_k)
         ranked = sorted(best_scores.items(), key=lambda item: item[1][0], reverse=True)[:limit]
+=======
+    def search(self, query: str, *, candidate_count: int = 100, top_k: int = 5) -> list[dict[str, Any]]:
+        """Return the top article matches; scores are TF-IDF cosine similarities."""
+        self.load()
+        scores = self._score(query)
+        limit = max(candidate_count, top_k)
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
+>>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
         output = []
         for rank, (article_id, (score, title_score, text_score)) in enumerate(ranked[:top_k], start=1):
             article = self._articles.get(article_id, {})

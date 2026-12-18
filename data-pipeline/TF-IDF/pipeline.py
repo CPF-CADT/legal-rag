@@ -11,11 +11,11 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-from apps.core.retrieval_config import PipelineConfig
-
 try:
+    from .compat import PipelineConfig
     from .sqlite_index import build_index
 except ImportError:  # Allow direct script execution.
+    from compat import PipelineConfig
     from sqlite_index import build_index
 
 

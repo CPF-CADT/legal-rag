@@ -17,14 +17,13 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-from apps.core.retrieval_config import PipelineConfig
-from bm25.tokenizer import tokenize
-
 try:
     from .article_ids import assign_article_ids
+    from .compat import PipelineConfig, tokenize
     from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
 except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
     from article_ids import assign_article_ids
+    from compat import PipelineConfig, tokenize
     from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
 
 
@@ -37,6 +36,20 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _article_title_text(article: dict[str, object]) -> str:
+    """Return title and structural metadata fields for field-weighted scoring."""
+    return " ".join(
+        str(article.get(field, ""))
+        for field in ("title", "article_number", "chapter_number", "chapter_title")
+        if article.get(field)
+    )
+
+
+def _article_body_text(article: dict[str, object]) -> str:
+    """Return the article body/description text for field-weighted scoring."""
+    return str(article.get("text", "") or "")
+
+
 def _article_search_text(article: dict[str, object]) -> str:
     """Match the BM25 input fields for an apples-to-apples comparison."""
     return " ".join(
@@ -44,6 +57,23 @@ def _article_search_text(article: dict[str, object]) -> str:
         for field in ("title", "article_number", "chapter_number", "chapter_title", "text")
         if article.get(field)
     )
+
+
+def _normalized_tfidf_weights(
+    tokens: list[str],
+    inverse_document_frequency: dict[str, float],
+) -> dict[str, float]:
+    """Compute an L2-normalized sublinear TF-IDF vector for a token sequence."""
+    counts = Counter(tokens)
+    unnormalized = {
+        term: (1.0 + math.log(count)) * inverse_document_frequency[term]
+        for term, count in counts.items()
+        if term in inverse_document_frequency
+    }
+    norm = math.sqrt(sum(weight * weight for weight in unnormalized.values()))
+    if not norm:
+        return {}
+    return {term: weight / norm for term, weight in unnormalized.items()}
 
 
 def _read_articles(path: Path) -> list[dict[str, object]]:
@@ -70,7 +100,12 @@ def build_index(config: PipelineConfig | None = None) -> Path:
         temporary_path.unlink()
 
     article_ids = assign_article_ids(articles)
-    token_rows = [tokenize(_article_search_text(article)) for article in articles]
+    title_token_rows = [tokenize(_article_title_text(article)) for article in articles]
+    body_token_rows = [tokenize(_article_body_text(article)) for article in articles]
+    token_rows = [
+        title_tokens + body_tokens
+        for title_tokens, body_tokens in zip(title_token_rows, body_token_rows)
+    ]
     document_frequency: Counter[str] = Counter()
     for tokens in token_rows:
         document_frequency.update(set(tokens))
@@ -104,6 +139,16 @@ def build_index(config: PipelineConfig | None = None) -> Path:
                 FOREIGN KEY (term) REFERENCES terms(term)
             ) WITHOUT ROWID;
             CREATE INDEX document_terms_by_term ON document_terms(term);
+            CREATE TABLE field_document_terms (
+                field TEXT NOT NULL,
+                row_id INTEGER NOT NULL,
+                term TEXT NOT NULL,
+                weight REAL NOT NULL,
+                PRIMARY KEY (field, row_id, term),
+                FOREIGN KEY (row_id) REFERENCES documents(row_id),
+                FOREIGN KEY (term) REFERENCES terms(term)
+            ) WITHOUT ROWID;
+            CREATE INDEX field_document_terms_by_field_term ON field_document_terms(field, term);
             """
         )
         connection.executemany(
@@ -121,18 +166,23 @@ def build_index(config: PipelineConfig | None = None) -> Path:
             ),
         )
 
-        for row_id, tokens in enumerate(token_rows, start=1):
-            counts = Counter(tokens)
-            unnormalized = {
-                term: (1.0 + math.log(count)) * inverse_document_frequency[term]
-                for term, count in counts.items()
-            }
-            norm = math.sqrt(sum(weight * weight for weight in unnormalized.values()))
-            if norm:
+        for row_id, (tokens, title_tokens, body_tokens) in enumerate(
+            zip(token_rows, title_token_rows, body_token_rows), start=1
+        ):
+            normalized = _normalized_tfidf_weights(tokens, inverse_document_frequency)
+            if normalized:
                 connection.executemany(
                     "INSERT INTO document_terms(row_id, term, weight) VALUES (?, ?, ?)",
-                    ((row_id, term, weight / norm) for term, weight in unnormalized.items()),
+                    ((row_id, term, weight) for term, weight in normalized.items()),
                 )
+
+            for field_name, field_tokens in (("title", title_tokens), ("text", body_tokens)):
+                field_weights = _normalized_tfidf_weights(field_tokens, inverse_document_frequency)
+                if field_weights:
+                    connection.executemany(
+                        "INSERT INTO field_document_terms(field, row_id, term, weight) VALUES (?, ?, ?, ?)",
+                        ((field_name, row_id, term, weight) for term, weight in field_weights.items()),
+                    )
 
         metadata = {
             "tfidf_version": TFIDF_VERSION,
@@ -144,6 +194,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
             "tf_scheme": TF_SCHEME,
             "idf_scheme": IDF_SCHEME,
             "document_vectors_normalized": "true",
+            "field_vectors": "title,text",
         }
         connection.executemany("INSERT INTO index_metadata(key, value) VALUES (?, ?)", metadata.items())
         connection.commit()

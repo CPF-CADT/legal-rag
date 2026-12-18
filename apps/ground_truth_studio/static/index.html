@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="km">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegalRAG · Ground Truth Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Khmer:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" id="brand-home-btn" class="brand" title="Back to Books Library">
+        <span class="brand-mark" aria-hidden="true">⚖</span>
+        <span class="brand-text">
+          <strong>LegalRAG</strong>
+          <small>Ground Truth Studio</small>
+        </span>
+      </button>
+      <span id="corpus-stats" class="stats-pill">Loading corpus…</span>
+    </div>
+
+    <form id="global-search-form" class="global-search" role="search">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input
+        type="search"
+        id="global-search-input"
+        placeholder="Search all 5,111 articles by keyword, number, or article_id…"
+        autocomplete="off"
+      >
+      <button type="submit" class="btn btn-sm btn-primary">Search</button>
+    </form>
+
+    <div class="topbar-right">
+      <button type="button" class="btn btn-primary btn-sm" id="toggle-gt-sidebar-btn" aria-expanded="false" aria-controls="gt-sidebar">
+        <span>+ Ground Truth</span>
+        <span class="btn-badge" id="toggle-gt-badge" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace sidebar-closed" id="workspace">
+    <!-- LEFT MAIN PANE: Books Library / Book Articles / Global Search -->
+    <main class="main-pane" id="main-pane">
+      <!-- VIEW 1: BOOKS LIBRARY -->
+      <section id="books-view" class="view">
+        <div class="view-header">
+          <div>
+            <h1>បណ្ណាល័យសៀវភៅច្បាប់ <span class="en-sub">Legal Books Library</span></h1>
+            <p class="view-subtitle">
+              Select a legal book below to browse its articles and click articles to build ground truth in the right sidebar.
+            </p>
+          </div>
+        </div>
+
+        <div class="toolbar books-toolbar">
+          <div class="input-with-icon flex-1">
+            <span class="field-icon" aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              id="book-filter-input"
+              placeholder="Filter books by title, description, or document ID…"
+              autocomplete="off"
+            >
+          </div>
+          <div class="segmented" id="book-scope-tabs" role="tablist">
+            <button type="button" class="seg-btn active" data-scope="all">All Books</button>
+            <button type="button" class="seg-btn" data-scope="core">Core Codes</button>
+            <button type="button" class="seg-btn" data-scope="ncdd">NCDD Laws</button>
+          </div>
+          <select id="book-category-select" class="select-input" aria-label="Filter by category">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+
+        <div id="books-grid" class="books-grid" aria-live="polite">
+          <div class="empty-state">Loading legal books…</div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: BOOK ARTICLES READER -->
+      <section id="articles-view" class="view" hidden>
+        <div class="book-banner">
+          <div class="book-banner-top">
+            <button type="button" id="back-to-books-btn" class="btn btn-ghost btn-sm">
+              ← Back to Books
+            </button>
+            <div class="book-banner-badges" id="active-book-badges"></div>
+          </div>
+          <h1 id="active-book-title" class="book-banner-title"></h1>
+          <p id="active-book-description" class="book-banner-desc"></p>
+
+          <div class="toolbar articles-toolbar">
+            <div class="input-with-icon flex-1">
+              <span class="field-icon" aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                id="article-filter-input"
+                placeholder="Search article # (e.g. 167, 900), article_id, or Khmer text…"
+                autocomplete="off"
+              >
+            </div>
+            <select id="chapter-select" class="select-input" aria-label="Filter by chapter" hidden>
+              <option value="">All Chapters</option>
+            </select>
+            <label class="toggle-chip">
+              <input type="checkbox" id="selected-only-toggle">
+              <span>Selected only</span>
+            </label>
+          </div>
+
+          <div class="pagination-bar" id="articles-meta-bar">
+            <span id="articles-count-label" class="muted-text"></span>
+            <div class="pagination-controls" id="articles-pagination-top"></div>
+          </div>
+        </div>
+
+        <div id="articles-list" class="articles-list" aria-live="polite"></div>
+
+        <div class="pagination-bar pagination-bottom" id="articles-pagination-bottom"></div>
+      </section>
+
+      <!-- VIEW 3: GLOBAL SEARCH RESULTS -->
+      <section id="search-view" class="view" hidden>
+        <div class="book-banner">
+          <div class="book-banner-top">
+            <button type="button" id="search-back-btn" class="btn btn-ghost btn-sm">
+              ← Back to Books
+            </button>
+            <span id="search-count-label" class="badge badge-neutral"></span>
+          </div>
+          <h1 class="book-banner-title">Search Results: <span id="search-query-label"></span></h1>
+          <div class="pagination-bar">
+            <span class="muted-text">Click "+ Add to Ground Truth" on any article to attach it to the right sidebar.</span>
+            <div class="pagination-controls" id="search-pagination-top"></div>
+          </div>
+        </div>
+
+        <div id="search-results-list" class="articles-list" aria-live="polite"></div>
+        <div class="pagination-bar pagination-bottom" id="search-pagination-bottom"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT SIDEBAR: GROUND TRUTH BUILDER (hidden by default until toggled) -->
+    <aside class="gt-sidebar" id="gt-sidebar" aria-label="Ground Truth Builder" hidden>
+      <div class="sidebar-top-bar">
+        <div class="sidebar-tabs" role="tablist">
+          <button type="button" class="sidebar-tab active" data-tab="editor" id="tab-editor-btn">
+            Create Ground Truth
+          </button>
+          <button type="button" class="sidebar-tab" data-tab="saved" id="tab-saved-btn">
+            Saved <span class="count-pill" id="saved-count-badge">0</span>
+          </button>
+        </div>
+        <button type="button" id="close-gt-sidebar-btn" class="icon-btn sidebar-close-btn" title="Hide Ground Truth panel" aria-label="Close Ground Truth panel">✕</button>
+      </div>
+
+      <!-- TAB 1: EDITOR -->
+      <div id="editor-tab" class="sidebar-panel">
+        <div id="edit-mode-banner" class="edit-banner" hidden>
+          <span>Editing saved entry <code id="editing-id-label"></code></span>
+          <button type="button" id="cancel-edit-btn" class="btn-link">Cancel</button>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label for="query-id-input">Query ID</label>
+            <button type="button" id="generate-id-btn" class="btn-link" title="Generate new numeric query_id">
+              ↻ New ID
+            </button>
+          </div>
+          <input
+            type="text"
+            id="query-id-input"
+            class="text-input mono"
+            placeholder="e.g. 7572833218043399442"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="query-input">Question <span class="muted-text">(query)</span></label>
+          <textarea
+            id="query-input"
+            class="textarea-input"
+            rows="4"
+            placeholder="បញ្ចូលសំណួរច្បាប់នៅទីនេះ… (Type or paste the legal question)"
+          ></textarea>
+        </div>
+
+        <div class="selected-section">
+          <div class="label-row">
+            <label>
+              Selected Articles <span class="count-pill" id="selected-count-badge">0</span>
+            </label>
+            <div class="mini-actions">
+              <button type="button" id="sort-selected-btn" class="btn-link" title="Sort by score descending">
+                Sort ↓
+              </button>
+              <button type="button" id="clear-selected-btn" class="btn-link danger-link" title="Remove all selected articles">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div id="selected-list" class="selected-list">
+            <div class="selected-empty">
+              No articles selected yet.<br>
+              Open any book on the left and click <strong>+ Add</strong> on relevant articles.
+            </div>
+          </div>
+        </div>
+
+        <details class="json-preview-box">
+          <summary>Live JSON Output Preview (appendix.json line)</summary>
+          <pre id="json-preview-code" class="json-code"></pre>
+        </details>
+
+        <div class="sidebar-footer">
+          <button type="button" id="save-gt-btn" class="btn btn-primary btn-block">
+            Save Ground Truth to appendix.json
+          </button>
+          <div class="sidebar-footer-row">
+            <button type="button" id="new-gt-btn" class="btn btn-outline btn-sm flex-1">
+              + New Entry
+            </button>
+            <a href="/api/ground-truth/download" class="btn btn-outline btn-sm flex-1" id="sidebar-download-btn" download="appendix.json">
+              ↓ Export JSON
+            </a>
+          </div>
+          <div class="file-path-hint" id="appendix-path-hint">
+            Target: <code>data/judgement/appendix.json</code>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SAVED RECORDS -->
+      <div id="saved-tab" class="sidebar-panel" hidden>
+        <div class="saved-header">
+          <div>
+            <strong>appendix.json</strong>
+            <p class="muted-text small-text" id="saved-subtitle">0 saved ground truth records</p>
+          </div>
+          <a href="/api/ground-truth/download" class="btn btn-primary btn-sm" download="appendix.json">
+            ↓ Download
+          </a>
+        </div>
+
+        <div id="saved-list" class="saved-list">
+          <div class="selected-empty">
+            No saved records in <code>appendix.json</code> yet.
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ARTICLE PREVIEW MODAL -->
+  <div id="article-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-article-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span id="modal-article-id" class="mono-badge"></span>
+          <h2 id="modal-article-title"></h2>
+          <p id="modal-article-meta" class="muted-text small-text"></p>
+        </div>
+        <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="modal-article-text" class="modal-body legal-text"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

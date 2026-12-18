@@ -138,7 +138,7 @@ class AnswerService:
         *,
         candidate_count: int = 100,
         top_k: int = 5,
-        min_similarity: float = 0.35,
+        min_similarity: float | None = 0.35,
         prompt_template_path: Path | None = None,
     ) -> None:
         self.retriever = retriever
@@ -155,7 +155,9 @@ class AnswerService:
             candidate_count=self.candidate_count,
             top_k=retrieval_top_k,
         )
-        if not results or results[0]["best_similarity"] < self.min_similarity:
+        if not results or (
+            self.min_similarity is not None and results[0]["best_similarity"] < self.min_similarity
+        ):
             return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
 
         context = self.retriever.format_context(results)

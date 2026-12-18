@@ -1,9 +1,11 @@
-"""Khmer Unicode normalization used before chunking and embedding."""
+"""Shared Khmer normalization for article preparation and keyword search."""
 from __future__ import annotations
 
 import re
 import unicodedata
-from .cleaning import ZERO_WIDTH
+
+ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
 
 SPELLING_VARIANTS = {
     "សំលៀកបំពាក់": "សម្លៀកបំពាក់",

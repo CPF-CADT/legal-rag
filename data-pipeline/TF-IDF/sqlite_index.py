@@ -17,15 +17,14 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-from apps.core.retrieval_config import PipelineConfig
-from bm25.tokenizer import tokenize
+from legalrag.retrieval.articles import load_articles
+from legalrag.retrieval.bm25 import Analyzer
+from legalrag.retrieval.config import RetrievalConfig
 
 try:
-    from .article_ids import assign_article_ids
-    from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
+    from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
 except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
-    from article_ids import assign_article_ids
-    from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
+    from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
 
 
 def sha256(path: Path) -> str:
@@ -37,30 +36,13 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _article_search_text(article: dict[str, object]) -> str:
-    """Match the BM25 input fields for an apples-to-apples comparison."""
-    return " ".join(
-        str(article.get(field, ""))
-        for field in ("title", "article_number", "chapter_number", "chapter_title", "text")
-        if article.get(field)
-    )
-
-
-def _read_articles(path: Path) -> list[dict[str, object]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def build_index(config: PipelineConfig | None = None) -> Path:
+def build_index(config: RetrievalConfig | None = None) -> Path:
     """Create a SQLite index with L2-normalized TF-IDF document vectors."""
-    config = config or PipelineConfig(project_root=Path.cwd())
+    config = config or RetrievalConfig(project_root=Path.cwd())
     if not config.article_path.exists():
         raise FileNotFoundError(f"articles.jsonl is required: {config.article_path}")
 
-    articles = _read_articles(config.article_path)
+    articles = load_articles(config)
     if not articles:
         raise ValueError("articles.jsonl does not contain any article records")
 
@@ -69,8 +51,8 @@ def build_index(config: PipelineConfig | None = None) -> Path:
     if temporary_path.exists():
         temporary_path.unlink()
 
-    article_ids = assign_article_ids(articles)
-    token_rows = [tokenize(_article_search_text(article)) for article in articles]
+    analyzer = Analyzer(project_root=config.project_root)
+    token_rows = [analyzer.analyze_document(article) for article in articles.values()]
     document_frequency: Counter[str] = Counter()
     for tokens in token_rows:
         document_frequency.update(set(tokens))
@@ -110,7 +92,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
             "INSERT INTO documents(row_id, article_id, text) VALUES (?, ?, ?)",
             (
                 (row_id, article_id, str(article.get("text", "")))
-                for row_id, (article, article_id) in enumerate(zip(articles, article_ids), start=1)
+                for row_id, (article_id, article) in enumerate(articles.items(), start=1)
             ),
         )
         connection.executemany(
@@ -136,7 +118,7 @@ def build_index(config: PipelineConfig | None = None) -> Path:
 
         metadata = {
             "tfidf_version": TFIDF_VERSION,
-            "tokenizer_version": TOKENIZER_VERSION,
+            "analyzer_config": json.dumps(analyzer.config(), sort_keys=True),
             "articles_sha256": sha256(config.article_path),
             "document_count": str(document_count),
             "term_count": str(len(document_frequency)),

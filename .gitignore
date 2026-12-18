@@ -48,7 +48,10 @@ htmlcov/
 !data/
 data/*
 !data/articles.jsonl
+!data/legacy_articles.jsonl
 !data/khmer_legals_source.csv
+!data/stopwords_km.txt
+!data/stopwords_query.txt
 keys.txt
 ncdd_laws/
 ncdd_ocr/

@@ -1,7 +1,18 @@
-"""Configurable text cleaning shared by embedding and query retrieval."""
+"""Text preprocessing shared by dense embedding and query search."""
 
 import re
 import unicodedata
+
+from ..tokenization import khmer_word_tokens
+
+
+def normalize_text(value: object) -> str:
+    """Normalize Unicode and whitespace for dense model inputs."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", text)
+    text = re.sub(r"[ \t\f\v]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def normalize_unicode(text, settings):
@@ -18,12 +29,10 @@ def remove_selected_punctuation(text, settings):
 
 
 def remove_stopwords(text, settings):
-    from khmernltk import word_tokenize
-
     protected = {"មិន", "គ្មាន", "ពុំ", "កុំ", "លើកលែង", "មាត្រា"}
     stopwords = set(settings.get("stopwords", [])) - protected
     return " ".join(
-        word for word in word_tokenize(text)
+        word for word in khmer_word_tokens(text)
         if word not in stopwords or re.search(r"[0-9០-៩]", word)
     )
 

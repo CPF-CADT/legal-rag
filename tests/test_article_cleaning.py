@@ -1,15 +1,15 @@
-"""Phase 2 checks. Run: python -m unittest discover -s tests
-Unit tests use tiny synthetic records; integration tests read data/articles.clean.jsonl
-(run `python data-pipeline/clean_articles/clean_articles.py` first, otherwise they are skipped)."""
-import importlib.util
+"""Check the cleaning rules in the text preprocessing notebook."""
 import json
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("clean_articles", ROOT / "data-pipeline/clean_articles/clean_articles.py")
-ca = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ca)
+NOTEBOOK = ROOT / "data-pipeline" / "data-preprocess" / "01_text_preprocessing.ipynb"
+ca = ModuleType("clean_articles")
+for cell in json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]:
+    if "cleaning-rules" in cell["metadata"].get("tags", []):
+        exec(compile("".join(cell["source"]), str(NOTEBOOK), "exec"), vars(ca))
 CLEAN_PATH = ROOT / "data/articles.clean.jsonl"
 
 
@@ -64,11 +64,10 @@ class CleaningRules(unittest.TestCase):
         self.assertEqual(len(pieces), 5)
 
 
-@unittest.skipUnless(CLEAN_PATH.exists(), "run the cleaning script first")
+@unittest.skipUnless(CLEAN_PATH.exists(), "run the OCR cleanup section in the preprocessing notebook")
 class CleanedData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # cls.clean = [json.loads(line) for line in CLEAN_PATH.open(encoding="utf-8")]
         with CLEAN_PATH.open(encoding="utf-8") as fh:
             cls.clean = [json.loads(line) for line in fh]
 
@@ -92,7 +91,8 @@ class CleanedData(unittest.TestCase):
                   if r["document_id"] == "1231" and r["article_number"] is not None}
         for n in (96, 99, 314, 315, 371, 372):
             self.assertIn(n, labour)
-        self.assertEqual(max(labour), 395)
+        # The current corpus explicitly labels the final provision Article 396.
+        self.assertEqual(max(labour), 396)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import sqlite3
@@ -18,32 +17,24 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-from apps.core.retrieval_config import PipelineConfig
-from apps.core.shared.normalization import normalize_khmer
-from apps.core.shared.query_correction import correct_query
-from bm25.tokenizer import tokenize
+from legalrag.retrieval.articles import load_articles
+from legalrag.retrieval.bm25 import Analyzer
+from legalrag.retrieval.config import RetrievalConfig
 
 try:
-    from .article_ids import assign_article_ids
-    from .constants import TFIDF_VERSION, TOKENIZER_VERSION
+    from .constants import TFIDF_VERSION
+    from .sqlite_index import sha256
 except ImportError:  # Allow use after adding this folder directly to sys.path.
-    from article_ids import assign_article_ids
-    from constants import TFIDF_VERSION, TOKENIZER_VERSION
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    from constants import TFIDF_VERSION
+    from sqlite_index import sha256
 
 
 class TFIDFRetriever:
     """Search article vectors using cosine similarity over TF-IDF weights."""
 
-    def __init__(self, project_root: Path, config: PipelineConfig | None = None) -> None:
-        self.config = config or PipelineConfig(project_root=project_root)
+    def __init__(self, project_root: Path, config: RetrievalConfig | None = None) -> None:
+        self.config = config or RetrievalConfig(project_root=project_root)
+        self._analyzer = Analyzer(project_root=self.config.project_root)
         self._connection: sqlite3.Connection | None = None
         self._articles: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
@@ -61,27 +52,19 @@ class TFIDFRetriever:
         metadata = dict(connection.execute("SELECT key, value FROM index_metadata"))
         compatible = (
             metadata.get("tfidf_version") == TFIDF_VERSION
-            and metadata.get("tokenizer_version") == TOKENIZER_VERSION
+            and metadata.get("analyzer_config") == json.dumps(self._analyzer.config(), sort_keys=True)
             and metadata.get("index_unit") == "article"
         )
         current_corpus = self.config.article_path.exists() and sha256(self.config.article_path)
         if not compatible or metadata.get("articles_sha256") != current_corpus:
             connection.close()
             raise RuntimeError("TF-IDF index is stale or incompatible; rebuild it from articles.jsonl")
-        articles = [
-            json.loads(line)
-            for line in self.config.article_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        self._articles = {
-            article_id: article
-            for article_id, article in zip(assign_article_ids(articles), articles)
-        }
+        self._articles = load_articles(self.config)
         self._connection = connection
 
-    def _score_variant(self, query: str) -> dict[str, float]:
+    def _score(self, query: str) -> dict[str, float]:
         assert self._connection is not None
-        counts = Counter(tokenize(query))
+        counts = Counter(self._analyzer.analyze(query))
         if not counts:
             return {}
         placeholders = ", ".join("?" for _ in counts)
@@ -115,32 +98,12 @@ class TFIDFRetriever:
             scores[str(article_id)] = scores.get(str(article_id), 0.0) + float(weight) * query_weights[str(term)]
         return scores
 
-    @staticmethod
-    def _query_variants(query: str) -> tuple[str, ...]:
-        """Use correction when available, while keeping search usable without it.
-
-        ``khmer_segmenter`` powers the optional typo-correction component. It
-        is not required to calculate TF-IDF scores, so a missing installation
-        must not stop a lexical search. The fallback is still normalized again
-        by the shared BM25 tokenizer before lookup.
-        """
-        try:
-            return correct_query(query).variants
-        except ModuleNotFoundError as error:
-            if error.name != "khmer_segmenter":
-                raise
-            normalized = normalize_khmer(query).replace("\n", " ").strip()
-            return (normalized,) if normalized else ()
-
     def search(self, query: str, *, candidate_count: int = 100, top_k: int = 5) -> list[dict[str, Any]]:
         """Return the top article matches; scores are TF-IDF cosine similarities."""
         self.load()
-        best_scores: dict[str, float] = {}
-        for variant in self._query_variants(query):
-            for article_id, score in self._score_variant(variant).items():
-                best_scores[article_id] = max(best_scores.get(article_id, 0.0), score)
+        scores = self._score(query)
         limit = max(candidate_count, top_k)
-        ranked = sorted(best_scores.items(), key=lambda item: item[1], reverse=True)[:limit]
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
         output = []
         for rank, (article_id, score) in enumerate(ranked[:top_k], start=1):
             article = self._articles.get(article_id, {})

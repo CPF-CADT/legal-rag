@@ -7,14 +7,16 @@ from pathlib import Path
 
 from legalrag.answers.service import AnswerService
 from legalrag.config import env, env_bool, env_int
+from legalrag.retrieval.bm25 import BM25Searcher
 from legalrag.retrieval.config import RetrievalConfig
 from legalrag.retrieval.dense import DenseRetriever
+from legalrag.retrieval.hybrid import HybridSearcher
 from legalrag.answers.providers import GeminiTextGenerator, OllamaTextGenerator
 
 
 @dataclass(frozen=True)
 class RuntimeServices:
-    retriever: DenseRetriever
+    retriever: DenseRetriever | BM25Searcher | HybridSearcher
     answer_service: AnswerService
 
 
@@ -26,10 +28,15 @@ def build_runtime_services(
     min_similarity: float = 0.35,
 ) -> RuntimeServices:
     """Create one consistent runtime for both API and Telegram applications."""
-    retriever = DenseRetriever(
-        project_root=project_root,
-        config=RetrievalConfig(project_root=project_root),
-    )
+    retrieval_backend = env("RETRIEVAL_BACKEND", "dense").lower()
+    if retrieval_backend == "bm25":
+        retriever = BM25Searcher(project_root)
+    elif retrieval_backend == "dense":
+        retriever = DenseRetriever(project_root, RetrievalConfig(project_root))
+    elif retrieval_backend == "hybrid":
+        retriever = HybridSearcher(project_root)
+    else:
+        raise ValueError(f"Unsupported RETRIEVAL_BACKEND: {retrieval_backend}")
     retriever.load()
 
     backend = env("LLM_BACKEND", "ollama").lower()
@@ -62,6 +69,6 @@ def build_runtime_services(
             generator,
             candidate_count=candidate_count,
             top_k=top_k,
-            min_similarity=min_similarity,
+            min_similarity=min_similarity if retrieval_backend == "dense" else None,
         ),
     )

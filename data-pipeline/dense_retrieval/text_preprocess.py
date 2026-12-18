@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections.abc import Callable, Iterable
 import csv
 from functools import lru_cache
 import json
-import re
-import unicodedata
+import math
 from pathlib import Path
-from typing import Any, Iterable
+import re
+from typing import Any
+import unicodedata
 
 from transformers import AutoTokenizer
 
-from .config import PipelineConfig
-from legalrag.retrieval.normalization import normalize_khmer
+try:
+    import regex as unicode_regex
+except ImportError:  # pragma: no cover - fallback for minimal environments
+    unicode_regex = None
 
 from legalrag.retrieval.cleaning import (
     clean_line,
@@ -23,6 +28,7 @@ from legalrag.retrieval.cleaning import (
     remove_page_number_lines,
     unicode_clean,
 )
+from legalrag.retrieval.normalization import normalize_khmer
 
 NUM = r"[0-9០-៩]+"
 ARTICLE_WORD = r"(?:" + NUM + r"|មួយ|ពីរ|បី|បួន|ប្រាំ(?:មួយ|ពីរ|បី|បួន|ប្រាំ)?)"
@@ -31,8 +37,11 @@ SECTION_RE = re.compile(r"^\s*ផ្នែក\s*ទី\s*(" + NUM + r")\s*(?:[._
 ARTICLE_RE = re.compile(r"^\s*[\"“”]?\s*មាត្រា\s*(" + ARTICLE_WORD + r")(?:\s|[._៖:-]|$)", re.I)
 ARTICLE_MARKER_RE = re.compile(r"^\s*\[START_ARTICLE\s*:\s*(" + NUM + r")\s*\]\s*$")
 APPENDIX_RE = re.compile(r"^\s*(?:ឧបសម្ព័ន្ធ|តារាង|ទម្រង់គំរូ|គំរូសំណើ|បញ្ជីឯកសារ|សេចក្តីបន្ថែម)")
-CLOSING_RE = re.compile(r"^\s*(?:ធ្វើនៅ.*ថ្ងៃទី|រាជធានីភ្នំពេញ.*ថ្ងៃទី|ព្រះហស្តលេខា(?:\s|$))")
-LEGAL_FOOTER_RE = re.compile(r"(?:ត្រូវប្រកាសជាការប្រញាប់|ធ្វើនៅព្រះបរមរាជវាំង)")
+CLOSING_RE = re.compile(
+    r"^\s*(?:ធ្វើនៅ.*ថ្ងៃទី|រាជធានីភ្នំពេញ.*ថ្ងៃទី|ភ្នំពេញ[\s,.]*ថ្ងៃ\s*ទី|"
+    r"ព្រះហស្តលេខា(?:\s|$)|ច្បាប់នេះ\s*ត្រូវបាន\s*រដ្ឋសភា)"
+)
+LEGAL_FOOTER_RE = re.compile(r"ធ្វើនៅព្រះបរមរាជវាំង")
 
 
 def _heading(pattern: re.Pattern[str], line: str):
@@ -156,15 +165,11 @@ def load_documents(path: Path) -> dict[str, dict[str, str]]:
 
 
 def prepare_articles(
-    config: PipelineConfig,
-    ocr_paths: list[Path] | None = None,
-    extra_articles: list[dict[str, Any]] | None = None,
+    documents: dict[str, dict[str, str]], ocr_paths: Iterable[Path]
 ) -> list[dict[str, Any]]:
-    """Parse OCR and core-law sources into normalized article records."""
-    documents = load_documents(config.documents_csv)
+    """Parse the catalog's OCR files into normalized article records."""
     records: list[dict[str, Any]] = []
-    paths = ocr_paths if ocr_paths is not None else list(config.ocr_dir.glob("*.txt"))
-    for text_path in sorted(paths, key=lambda item: item.name):
+    for text_path in sorted(ocr_paths, key=lambda item: item.name):
         document_id = text_path.stem
         document = documents.get(document_id)
         if document is None:
@@ -173,133 +178,135 @@ def prepare_articles(
         preamble, articles, _chapters = parse_document(raw_text)
         if not articles:
             continue
+        title = normalize_khmer(document.get("title", ""))
+        category = normalize_khmer(document.get("category", ""))
+        preamble = normalize_khmer(preamble)
         for index, article in enumerate(articles, start=1):
             text = normalize_khmer(article["text"])
             if not text:
                 continue
-            title = normalize_khmer(document.get("title", ""))
-            article_number = article["article_number"]
             records.append({
                 "article_id": f"{document_id}-article-{index}",
                 "document_id": document_id,
-                "article_number": article_number,
+                "article_number": article["article_number"],
                 "chapter_number": article.get("chapter_number"),
                 "chapter_title": normalize_khmer(article.get("chapter_title", "")),
                 "section_number": article.get("section_number"),
                 "section_title": normalize_khmer(article.get("section_title", "")),
                 "title": title,
                 "document_type": normalize_khmer(document.get("document_type", "")),
-                "domain": normalize_khmer(document.get("category", "")),
+                "category": category,
+                "domain": category,
                 "publication_date": document.get("publication_date", "") or document.get("publication_year", ""),
-                "source_url": document.get("detail_url") or document.get("pdf_url", ""),
+                "source_url": document.get("source_url") or document.get("detail_url", ""),
                 "pdf_url": document.get("pdf_url", ""),
-                "text_file": str(text_path),
-                "preamble": normalize_khmer(preamble),
+                "preamble": preamble,
                 "text": text,
-                "search_text": normalize_khmer(f"{title}\n{article_number}\n{text}"),
-                "normalization_version": "legal-cleaning-v1-khmer-normalization-v2",
             })
-    records.extend(extra_articles or [])
-    write_jsonl(config.article_path, records)
     return records
 
-TOKENIZER_NAME = "BAAI/bge-m3"  # must match your embedding model
-MAX_TOKENS = 450  # header + chunk
+
+ARTICLE_THRESHOLD = 4096
+MODEL_TOKEN_LIMIT = 8192
+OVERLAP_RATIO = 0.25
 
 # Khmer vowels and signs that must stay with the previous character
 DEPENDENT = {chr(c) for c in range(0x17B4, 0x17D4)} | {"\u17dd"}
 
 
+def _grapheme_ends(text: str, start: int, end: int) -> list[int]:
+    """Return code-point offsets after complete Unicode/Khmer grapheme clusters."""
+    value = text[start:end]
+    if unicode_regex is not None:
+        return [start + match.end() for match in unicode_regex.finditer(r"\X", value)]
+    ends: list[int] = []
+    for offset, char in enumerate(value):
+        if offset and (unicodedata.combining(char) or char in DEPENDENT or value[offset - 1] == "\u17d2"):
+            continue
+        if offset:
+            ends.append(start + offset)
+    if value:
+        ends.append(end)
+    return ends
+
+
 @lru_cache(maxsize=1)
-def _tokenizer():
-    return AutoTokenizer.from_pretrained(TOKENIZER_NAME)
+def _tokenizer(model_name: str):
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    if not tokenizer.is_fast:
+        raise RuntimeError("Article splitting requires the BGE-M3 fast tokenizer")
+    return tokenizer
 
 
-def _count(text: str) -> int:
-    return len(_tokenizer().encode(text))
+def _count(text: str, tokenizer) -> int:
+    # The backend counts special tokens without warning on full articles.
+    return len(tokenizer.backend_tokenizer.encode(text, add_special_tokens=True).ids)
 
 
-def _safe_cut(text: str, start: int, limit: int) -> int:
-    """Cut at a space if possible, never inside a Khmer character cluster."""
-    for i in range(limit, start + (limit - start) // 2, -1):
-        if text[i - 1] in " \u200b":
-            return i
-    i = limit
-    while i > start + 1 and (text[i] in DEPENDENT or text[i - 1] == "\u17d2"):
-        i -= 1
-    return i
-
-
-def _split_units(body: str, budget: int, count) -> list[tuple[int, int]]:
-    """Split only at source lines and Khmer sentence terminators."""
-    units = []
-    for match in re.finditer(r"[^។៕\n]+[។៕\n]*|[។៕\n]+", body):
-        stack = [match.span()]
-        while stack:
-            s, e = stack.pop()
-            if count(body[s:e]) > budget:
-                raise ValueError("A single line/sentence exceeds the BGE-M3 token budget; cannot split without cutting a sentence")
-            units.append((s, e))
-    return units
-
-
-def _chunk_spans(body: str, budget: int, count) -> list[tuple[int, int]]:
-    """Keep short text whole; otherwise group units with 1-unit overlap."""
-    if count(body) <= budget:
-        return [(0, len(body))]
-    spans, current = [], []
-    for unit in _split_units(body, budget, count):
-        if current and count(body[current[0][0] : unit[1]]) > budget:
-            spans.append((current[0][0], current[-1][1]))
-            current = current[-1:]  # overlap
-            if count(body[current[0][0] : unit[1]]) > budget:
-                current = []  # overlap won't fit
-        current.append(unit)
-    spans.append((current[0][0], current[-1][1]))
-    return [(s, e) for s, e in spans if body[s:e].strip()]
+def _balanced_halves(body: str, start: int, end: int, tokenizer) -> list[tuple[int, int]]:
+    value = body[start:end]
+    offsets = tokenizer.backend_tokenizer.encode(value, add_special_tokens=False).offsets
+    token_count = len(offsets)
+    if token_count < 2:
+        raise ValueError("Cannot divide this text into two smaller chunks")
+    # Two equal windows cover N tokens when each is N / (2 - overlap).
+    window_size = math.ceil(token_count / (2 - OVERLAP_RATIO))
+    second_token = max(1, token_count - window_size)
+    first_token_end = min(window_size, token_count - 1)
+    boundaries = [start, *_grapheme_ends(body, start, end)]
+    second_start = boundaries[bisect_left(boundaries, start + offsets[second_token][0])]
+    first_end = boundaries[bisect_left(boundaries, start + offsets[first_token_end - 1][1])]
+    if not start < second_start <= first_end < end:
+        raise ValueError("Cannot split this article at safe grapheme boundaries")
+    return [(start, first_end), (second_start, end)]
 
 
 def build_chunks(
-    articles: list[dict[str, Any]], config: PipelineConfig
+    articles: list[dict[str, Any]], model_name: str, clean_for_embedding: Callable[[str], str]
 ) -> list[dict[str, Any]]:
-    """Article-first chunking: split only articles that exceed MAX_TOKENS."""
+    """Keep short articles whole and split long articles into overlapping windows."""
+    tokenizer = _tokenizer(model_name)
     chunks: list[dict[str, Any]] = []
     for article in articles:
-        prefix = " | ".join(
-            str(value)
-            for value in [article.get("title"), article.get("article_number")]
-            if value is not None and value != ""
-        )
-        body = clean_text(str(article["text"]).replace("\r\n", "\n").replace("\r", "\n"))
+        body = clean_for_embedding(article["text"])
         if not body:
             continue
+        header = " | ".join(
+            str(value)
+            for value in (article.get("title"), article.get("article_number"))
+            if value is not None and value != ""
+        )
 
-        count_with_header = lambda value: _count(clean_text(f"{prefix}\n{value}"))
-        if count_with_header("") > MAX_TOKENS:
-            raise ValueError(f"Article header exceeds {MAX_TOKENS} BGE-M3 tokens: {article['article_id']}")
-        spans = _chunk_spans(body, MAX_TOKENS, count_with_header)
+        def embedding_text(start: int, end: int) -> str:
+            return clean_for_embedding(f"{header}\n{body[start:end]}")
 
-        for index, (start, end) in enumerate(spans, start=1):
-            piece = body[start:end].strip()
-            search_text = clean_text(f"{prefix}\n{piece}")
-            chunks.append(
-                {
-                    "chunk_id": f"{article['article_id']}-chunk-{index}",
-                    "article_id": article["article_id"],
-                    "document_id": article["document_id"],
-                    "article_number": article["article_number"],
-                    "title": article["title"],
-                    "domain": article.get("domain", ""),
-                    "source_url": article["source_url"],
-                    "pdf_url": article["pdf_url"],
-                    "chunk_index": index,
-                    "chunk_count": len(spans),
-                    "char_start": start,
-                    "char_end": end,
-                    "page_number": article.get("page_number"),
-                    "text": piece,
-                    "search_text": search_text,
-                }
-            )
+        if _count(embedding_text(0, len(body)), tokenizer) <= ARTICLE_THRESHOLD:
+            spans = [(0, len(body))]
+        else:
+            pending = _balanced_halves(body, 0, len(body), tokenizer)
+            spans = []
+            while pending:
+                start, end = pending.pop(0)
+                if _count(embedding_text(start, end), tokenizer) <= MODEL_TOKEN_LIMIT:
+                    spans.append((start, end))
+                else:
+                    pending[0:0] = _balanced_halves(body, start, end, tokenizer)
 
+        for index, (start, end) in enumerate(spans, 1):
+            search_text = embedding_text(start, end)
+            token_count = _count(search_text, tokenizer)
+            if token_count > MODEL_TOKEN_LIMIT:
+                raise ValueError(f"Embedding input exceeds model limit for {article['article_id']}")
+            chunks.append({
+                "chunk_id": f"{article['article_id']}-chunk-{index}",
+                "article_id": article["article_id"],
+                "document_id": article["document_id"],
+                "text": body[start:end].strip(),
+                "search_text": search_text,
+                "chunk_index": index,
+                "chunk_count": len(spans),
+                "search_char_start": start,
+                "search_char_end": end,
+                "token_count": token_count,
+            })
     return chunks

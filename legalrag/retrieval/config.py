@@ -8,7 +8,11 @@ from pathlib import Path
 class RetrievalConfig:
     project_root: Path
     model_name: str = "BAAI/bge-m3"
-    collection_name: str = "legal_dense_bge_m3_450"
+    collection_name: str = "legal_dense_bge_m3_512"
+    rerank_enabled: bool = True
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_batch_size: int = 8
+    reranker_max_length: int = 1024
 
     @property
     def data_dir(self) -> Path:

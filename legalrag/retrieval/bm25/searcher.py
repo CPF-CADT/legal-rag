@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,8 @@ from ..articles import ArticleRetriever, load_articles
 from ..config import RetrievalConfig
 from .index import ARTICLE_IDS_FILE, MANIFEST_FILE, SCHEMA_VERSION, corpus_sha256, index_lock
 from .text_preprocessing import Analyzer
+
+timing_logger = logging.getLogger("uvicorn.error")
 
 
 class BM25Searcher(ArticleRetriever):
@@ -70,12 +74,29 @@ class BM25Searcher(ArticleRetriever):
         if top_k < 1 or candidate_count < 1:
             raise ValueError("top_k and candidate_count must be positive")
 
+        started = time.perf_counter()
         self.load()
+        loaded_at = time.perf_counter()
         articles = self._articles
         assert articles is not None
         tokens = self._analyzer.analyze(query)
+        tokenized_at = time.perf_counter()
+
+        def finish(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            finished = time.perf_counter()
+            timing_logger.info(
+                "bm25_search_timing load_ms=%.1f tokenize_ms=%.1f retrieve_ms=%.1f "
+                "total_ms=%.1f results=%d",
+                (loaded_at - started) * 1000,
+                (tokenized_at - loaded_at) * 1000,
+                (finished - tokenized_at) * 1000,
+                (finished - started) * 1000,
+                len(results),
+            )
+            return results
+
         if not any(token in self._index.vocab_dict for token in tokens):
-            return []
+            return finish([])
 
         fetch_count = min(len(articles), max(top_k, candidate_count))
         while True:
@@ -83,7 +104,7 @@ class BM25Searcher(ArticleRetriever):
             results = []
             for position, score in zip(positions[0], scores[0]):
                 if score <= 0:
-                    return results
+                    return finish(results)
                 article = articles[self._article_ids[int(position)]]
                 if not self._in_search_scope(article, include_superseded):
                     continue
@@ -95,8 +116,8 @@ class BM25Searcher(ArticleRetriever):
                     "bm25_score": float(score),
                 })
                 if len(results) == top_k:
-                    return results
+                    return finish(results)
 
             if fetch_count == len(articles):
-                return results
+                return finish(results)
             fetch_count = min(len(articles), fetch_count * 2)

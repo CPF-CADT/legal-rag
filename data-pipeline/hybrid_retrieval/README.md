@@ -8,7 +8,7 @@ index is built.
 
 ## Inputs
 
-- `data/articles.jsonl` and `data/judgments.jsonl`
+- `data/articles.jsonl` and `data/queries_matched_46.jsonl`
 - `data/bm25/manifest.json` from `data-pipeline/bm25/build_bm25_index.ipynb`
 - `data/dense_retrieval/faiss/manifest.json` from
   `data-pipeline/dense_retrieval/dense_text_embedding.ipynb`

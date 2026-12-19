@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
+import time
 
 from legalrag.answers.service import AnswerService
 from legalrag.config import env, env_bool, env_int
@@ -11,12 +13,15 @@ from legalrag.retrieval.bm25 import BM25Searcher
 from legalrag.retrieval.config import RetrievalConfig
 from legalrag.retrieval.dense import DenseRetriever
 from legalrag.retrieval.hybrid import HybridSearcher
+from legalrag.retrieval.routing import ArticleAwareRetriever
 from legalrag.answers.providers import GeminiTextGenerator, OllamaTextGenerator
+
+timing_logger = logging.getLogger("uvicorn.error")
 
 
 @dataclass(frozen=True)
 class RuntimeServices:
-    retriever: DenseRetriever | BM25Searcher | HybridSearcher
+    retriever: DenseRetriever | BM25Searcher | HybridSearcher | ArticleAwareRetriever
     answer_service: AnswerService
 
 
@@ -37,7 +42,14 @@ def build_runtime_services(
         retriever = HybridSearcher(project_root)
     else:
         raise ValueError(f"Unsupported RETRIEVAL_BACKEND: {retrieval_backend}")
+    keyword_retriever = retriever if isinstance(retriever, BM25Searcher) else BM25Searcher(project_root)
+    retriever = ArticleAwareRetriever(retriever, keyword_retriever)
+    load_started = time.perf_counter()
     retriever.load()
+    timing_logger.info(
+        "retriever_startup_timing backend=%s load_ms=%.1f",
+        retrieval_backend, (time.perf_counter() - load_started) * 1000,
+    )
 
     backend = env("LLM_BACKEND", "ollama").lower()
     if backend == "ollama":

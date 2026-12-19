@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import logging
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
 from typing import Any, Protocol
+
+timing_logger = logging.getLogger("uvicorn.error")
 
 class Retriever(Protocol):
     def search(self, query: str, *, candidate_count: int, top_k: int) -> list[dict[str, Any]]: ...
@@ -149,15 +153,24 @@ class AnswerService:
         self.prompt_template = load_prompt_template(prompt_template_path)
 
     def answer(self, question: str, *, top_k: int | None = None) -> AnswerResult:
+        started = time.perf_counter()
         retrieval_top_k = self.top_k if top_k is None else top_k
         results = self.retriever.search(
             question,
             candidate_count=self.candidate_count,
             top_k=retrieval_top_k,
         )
+        retrieved_at = time.perf_counter()
         if not results or (
-            self.min_similarity is not None and results[0]["best_similarity"] < self.min_similarity
+            self.min_similarity is not None
+            and results[0].get("best_similarity") is not None
+            and results[0]["best_similarity"] < self.min_similarity
         ):
+            timing_logger.info(
+                "answer_timing retrieval_ms=%.1f generation_ms=0.0 total_ms=%.1f outcome=insufficient",
+                (retrieved_at - started) * 1000,
+                (time.perf_counter() - started) * 1000,
+            )
             return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
 
         context = self.retriever.format_context(results)
@@ -165,6 +178,12 @@ class AnswerService:
             generated = self.generator.generate(build_prompt(question, context, self.prompt_template))
         except Exception as exc:
             raise AnswerGenerationError(exc, context, results) from exc
+        timing_logger.info(
+            "answer_timing retrieval_ms=%.1f generation_ms=%.1f total_ms=%.1f",
+            (retrieved_at - started) * 1000,
+            (time.perf_counter() - retrieved_at) * 1000,
+            (time.perf_counter() - started) * 1000,
+        )
         parsed = parse_answer_with_sources(generated, results, question)
         if parsed is None:
             return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {}, context)

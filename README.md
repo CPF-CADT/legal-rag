@@ -72,5 +72,10 @@ Label Gorund Truth
 ./.venv/bin/python -m apps.ground_truth_studio.server
 ```
 
+Run web applicaion
+```bash
+.venv/bin/python -m uvicorn legalrag.web.main:app --reload
+```
+
 Rebuild after changing `data/articles.jsonl`, the stopwords or the tokenizer.
 The web app and Telegram bot still use dense retrieval only.

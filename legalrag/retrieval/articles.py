@@ -111,13 +111,9 @@ class ArticleRetriever(ABC):
         """Format retrieved articles as context for an answer-generation model."""
         sections = []
         for result in results:
-            sections.append(
-                "\n".join(
-                    [
-                        f"ប្រភព {result['rank']}: {result['title']}",
-                        f"មាត្រា: {result['article_number']}",
-                        result["answer_context"],
-                    ]
-                )
-            )
+            lines = [f"ប្រភព {result['rank']}: {result['title']}"]
+            if date := result.get("publication_date"):
+                lines.append(f"កាលបរិច្ឆេទ៖ {date}")
+            lines.extend([f"មាត្រា: {result['article_number']}", result["answer_context"]])
+            sections.append("\n".join(lines))
         return "\n\n---\n\n".join(sections)

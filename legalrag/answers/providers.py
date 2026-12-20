@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
-import threading
-import time
 from typing import Protocol
 
 import requests
@@ -24,132 +21,15 @@ class CallableTextGenerator:
         return self.function(prompt)
 
 
-class GeminiTextGenerator:
-    """Gemini adapter using a rotating file-backed API-key pool."""
-
-    def __init__(
-        self,
-        model: str,
-        max_output_tokens: int | None = None,
-        thinking_budget: int = 0,
-        thinking_level: str = "low",
-        retry_attempts: int = 3,
-        retry_backoff_seconds: float = 1.0,
-        api_keys_file: str | Path = "legalrag/web/secrets/gemini_api_keys.txt",
-    ) -> None:
-        if not model:
-            raise ValueError("GEMINI_MODEL is required")
-        from google import genai
-        from google.genai import types
-
-        self._genai = genai
-        self._keys_file = Path(api_keys_file).expanduser()
-        if not self._keys_file.is_absolute():
-            self._keys_file = Path.cwd() / self._keys_file
-        self._keys_lock = threading.RLock()
-        self._generate_lock = threading.Lock()
-        self._api_keys = self._load_api_keys()
-        self._client = genai.Client(api_key=self._api_keys[0])
-        self.model = model
-        self.max_output_tokens = max_output_tokens
-        self.thinking_budget = thinking_budget
-        self.retry_attempts = max(1, retry_attempts)
-        self.retry_backoff_seconds = max(0.0, retry_backoff_seconds)
-        try:
-            normalized_thinking_level = types.ThinkingLevel(thinking_level.strip().upper())
-        except ValueError as exc:
-            allowed_levels = ", ".join(level.value for level in types.ThinkingLevel)
-            raise ValueError(
-                f"Invalid thinking level {thinking_level!r}; expected one of: {allowed_levels}"
-            ) from exc
-        generation_config = {}
-        if model.startswith("gemini-3"):
-            generation_config["thinking_config"] = types.ThinkingConfig(
-                thinking_level=normalized_thinking_level
-            )
-        else:
-            generation_config["temperature"] = 0.2
-            generation_config["thinking_config"] = types.ThinkingConfig(
-                thinking_budget=thinking_budget
-            )
-        if max_output_tokens is not None:
-            generation_config["max_output_tokens"] = max_output_tokens
-        self.generation_config = types.GenerateContentConfig(**generation_config)
-        self.last_usage: dict[str, int] = {}
-
-    def generate(self, prompt: str) -> str:
-        with self._generate_lock:
-            last_error: Exception | None = None
-            for _ in range(len(self._api_keys)):
-                for attempt in range(self.retry_attempts):
-                    try:
-                        response = self._client.models.generate_content(
-                            model=self.model, contents=prompt, config=self.generation_config
-                        )
-                        usage = getattr(response, "usage_metadata", None)
-                        self.last_usage = {
-                            key: int(value)
-                            for key in (
-                                "prompt_token_count", "candidates_token_count", "thoughts_token_count",
-                                "cached_content_token_count", "tool_use_prompt_token_count", "total_token_count",
-                            )
-                            if (value := getattr(usage, key, None)) is not None
-                        }
-                        text = getattr(response, "text", None)
-                        if not text:
-                            raise RuntimeError("The LLM returned an empty response")
-                        return text.strip()
-                    except Exception as exc:
-                        last_error = exc
-                        if self._is_rotatable_key_error(exc):
-                            break
-                        if attempt + 1 < self.retry_attempts:
-                            time.sleep(self.retry_backoff_seconds * (2 ** attempt))
-                        else:
-                            raise
-                if last_error is not None and self._is_rotatable_key_error(last_error):
-                    if len(self._api_keys) == 1:
-                        raise last_error
-                    # Give the provider a short recovery window before using
-                    # another key.  This is especially useful for 429/503
-                    # responses, which can be temporary per-key limits.
-                    if self.retry_backoff_seconds:
-                        time.sleep(self.retry_backoff_seconds)
-                    self._rotate_key()
-            raise RuntimeError("All Gemini API keys failed") from last_error
-
-    def _load_api_keys(self) -> list[str]:
-        if not self._keys_file.is_file():
-            raise FileNotFoundError(f"Gemini API key file not found: {self._keys_file}")
-        keys = [line.strip() for line in self._keys_file.read_text(encoding="utf-8").splitlines()
-                if line.strip() and not line.strip().startswith("#")]
-        if not keys:
-            raise ValueError(f"No Gemini API keys found in: {self._keys_file}")
-        return keys
-
-    def _rotate_key(self) -> None:
-        with self._keys_lock:
-            failed_key = self._api_keys.pop(0)
-            self._api_keys.append(failed_key)
-            self._client = self._genai.Client(api_key=self._api_keys[0])
-
-    @staticmethod
-    def _is_rotatable_key_error(error: Exception) -> bool:
-        status_code = getattr(error, "status_code", None)
-        message = str(error).upper()
-        return status_code in {401, 403, 429, 500, 502, 503, 504} or any(marker in message for marker in (
-            "API_KEY_INVALID", "INVALID API KEY", "UNAUTHENTICATED", "PERMISSION_DENIED",
-            "KEY HAS EXPIRED", "KEY IS EXPIRED", "KEY HAS BEEN REVOKED",
-            "RESOURCE_EXHAUSTED", "RATE_LIMIT", "TOO MANY REQUESTS", "UNAVAILABLE",
-        ))
-
 class OllamaTextGenerator:
-    def __init__(self, model: str = "gemma3:12b", host: str = "http://127.0.0.1:11434",
+    def __init__(self, model: str = "hf.co/aisingapore/Qwen-SEA-LION-v5-9B-GGUF:Q4_K_M", host: str = "http://127.0.0.1:11434",
                  timeout_seconds: int = 300) -> None:
         if not model:
             raise ValueError("OLLAMA_MODEL is required")
         self.model, self.host = model, host.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.context_window = 12288
+        self.max_output_tokens = 2048 * 2
         self.last_usage: dict[str, int] = {}
 
     def load(self) -> None:
@@ -160,7 +40,9 @@ class OllamaTextGenerator:
     def generate(self, prompt: str) -> str:
         response = requests.post(f"{self.host}/api/chat", json={
             "model": self.model, "messages": [{"role": "user", "content": prompt}],
-            "stream": False, "keep_alive": -1, "options": {"temperature": 0.1},
+            "stream": False, "think": False, "keep_alive": -1,
+            "options": {"num_ctx": self.context_window, "temperature": 0.1,
+                        "num_predict": self.max_output_tokens},
         }, timeout=self.timeout_seconds)
         response.raise_for_status()
         payload = response.json()

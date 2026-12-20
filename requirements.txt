@@ -8,7 +8,6 @@ numpy==2.5.4
 sentence-transformers==6.2.0
 khmer-nltk==1.6
 regex>=2024.11.6
-google-genai==3.0.0
 python-dotenv==1.2.4
 python-telegram-bot==22.8
 httpx==0.28.1

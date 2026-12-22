@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import threading
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,24 +18,6 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-<<<<<<< HEAD
-try:
-    from .article_ids import assign_article_ids
-    from .compat import PipelineConfig, normalize_khmer, tokenize
-    from .constants import TFIDF_VERSION, TOKENIZER_VERSION
-except ImportError:  # Allow use after adding this folder directly to sys.path.
-    from article_ids import assign_article_ids
-    from compat import PipelineConfig, normalize_khmer, tokenize
-    from constants import TFIDF_VERSION, TOKENIZER_VERSION
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-=======
 from legalrag.retrieval.articles import load_articles
 from legalrag.retrieval.bm25 import Analyzer
 from legalrag.retrieval.config import RetrievalConfig
@@ -45,31 +28,39 @@ try:
 except ImportError:  # Allow use after adding this folder directly to sys.path.
     from constants import TFIDF_VERSION
     from sqlite_index import sha256
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
+
+_SQLITE_TERM_CHUNK = 500
+
+
+def _chunks(items: Sequence[str], size: int = _SQLITE_TERM_CHUNK) -> Iterable[Sequence[str]]:
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
 
 
 class TFIDFRetriever:
     """Search article vectors using cosine similarity over TF-IDF weights."""
 
-<<<<<<< HEAD
     def __init__(
         self,
         project_root: Path,
-        config: PipelineConfig | None = None,
+        config: RetrievalConfig | None = None,
         *,
         title_weight: float | None = None,
         text_weight: float | None = None,
     ) -> None:
-        self.config = config or PipelineConfig(project_root=project_root)
-        self._default_field_weights = self._resolve_field_weights(title_weight, text_weight)
-=======
-    def __init__(self, project_root: Path, config: RetrievalConfig | None = None) -> None:
-        self.config = config or RetrievalConfig(project_root=project_root)
+        self.config = config or RetrievalConfig(project_root=Path(project_root))
         self._analyzer = Analyzer(project_root=self.config.project_root)
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
+        self._default_field_weights = self._resolve_field_weights(title_weight, text_weight)
         self._connection: sqlite3.Connection | None = None
         self._articles: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
+
+    def __enter__(self) -> TFIDFRetriever:
+        self.load()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
     @staticmethod
     def _resolve_field_weights(
@@ -89,48 +80,69 @@ class TFIDFRetriever:
             raise ValueError("title_weight + text_weight must be greater than 0.")
         return (float(title_weight) / total, float(text_weight) / total)
 
-    def load(self) -> None:
-        if self._connection is not None:
-            return
-        if not self.config.tfidf_path.exists():
-            raise FileNotFoundError(
-                f"TF-IDF index not found: {self.config.tfidf_path}. Run TF-IDF/pipeline.py first."
-            )
-        connection = sqlite3.connect(
-            f"file:{self.config.tfidf_path}?mode=ro", uri=True, check_same_thread=False
-        )
-        metadata = dict(connection.execute("SELECT key, value FROM index_metadata"))
-        compatible = (
-            metadata.get("tfidf_version") == TFIDF_VERSION
-            and metadata.get("analyzer_config") == json.dumps(self._analyzer.config(), sort_keys=True)
-            and metadata.get("index_unit") == "article"
-        )
-        current_corpus = self.config.article_path.exists() and sha256(self.config.article_path)
-        if not compatible or metadata.get("articles_sha256") != current_corpus:
-            connection.close()
-            raise RuntimeError("TF-IDF index is stale or incompatible; rebuild it from articles.jsonl")
-        self._articles = load_articles(self.config)
-        self._connection = connection
+    @staticmethod
+    def _in_search_scope(article: dict[str, Any], include_superseded: bool) -> bool:
+        return include_superseded or article.get("legal_status") != "superseded"
 
-<<<<<<< HEAD
-    def _score_variant(
+    def close(self) -> None:
+        with self._lock:
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None
+
+    def load(self) -> None:
+        with self._lock:
+            if self._connection is not None:
+                return
+            if not self.config.tfidf_path.exists():
+                raise FileNotFoundError(
+                    f"TF-IDF index not found: {self.config.tfidf_path}. Run TF-IDF/pipeline.py first."
+                )
+            uri = f"{self.config.tfidf_path.resolve().as_uri()}?mode=ro"
+            connection = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            try:
+                metadata = dict(connection.execute("SELECT key, value FROM index_metadata"))
+                compatible = (
+                    metadata.get("tfidf_version") == TFIDF_VERSION
+                    and metadata.get("analyzer_config")
+                    == json.dumps(self._analyzer.config(), sort_keys=True)
+                    and metadata.get("index_unit") == "article"
+                )
+                current_corpus = (
+                    self.config.article_path.exists() and sha256(self.config.article_path)
+                )
+                if not compatible or metadata.get("articles_sha256") != current_corpus:
+                    raise RuntimeError(
+                        "TF-IDF index is stale or incompatible; rebuild it from articles.jsonl"
+                    )
+                self._articles = load_articles(self.config)
+            except Exception:
+                connection.close()
+                raise
+            self._connection = connection
+
+    def _score(
         self,
         query: str,
         field_weights: tuple[float, float] | None = None,
     ) -> dict[str, tuple[float, float | None, float | None]]:
-=======
-    def _score(self, query: str) -> dict[str, float]:
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
         assert self._connection is not None
         counts = Counter(self._analyzer.analyze(query))
         if not counts:
             return {}
-        placeholders = ", ".join("?" for _ in counts)
+
+        terms = list(counts)
+        idf: dict[str, float] = {}
         with self._lock:
-            rows = self._connection.execute(
-                f"SELECT term, idf FROM terms WHERE term IN ({placeholders})", tuple(counts)
-            ).fetchall()
-        idf = {str(term): float(value) for term, value in rows}
+            for chunk in _chunks(terms):
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = self._connection.execute(
+                    f"SELECT term, idf FROM terms WHERE term IN ({placeholders})",
+                    tuple(chunk),
+                ).fetchall()
+                for term, value in rows:
+                    idf[str(term)] = float(value)
+
         query_weights = {
             term: (1.0 + math.log(count)) * idf[term]
             for term, count in counts.items()
@@ -140,45 +152,57 @@ class TFIDFRetriever:
         if not norm:
             return {}
         query_weights = {term: weight / norm for term, weight in query_weights.items()}
-        placeholders = ", ".join("?" for _ in query_weights)
+        matched_terms = list(query_weights)
 
         if field_weights is None:
-            with self._lock:
-                rows = self._connection.execute(
-                    f"""
-                    SELECT documents.article_id, document_terms.term, document_terms.weight
-                    FROM document_terms
-                    JOIN documents ON documents.row_id = document_terms.row_id
-                    WHERE document_terms.term IN ({placeholders})
-                    """,
-                    tuple(query_weights),
-                ).fetchall()
             scores: dict[str, float] = {}
-            for article_id, term, weight in rows:
-                article_key = str(article_id)
-                scores[article_key] = scores.get(article_key, 0.0) + float(weight) * query_weights[str(term)]
+            with self._lock:
+                for chunk in _chunks(matched_terms):
+                    placeholders = ", ".join("?" for _ in chunk)
+                    rows = self._connection.execute(
+                        f"""
+                        SELECT documents.article_id, document_terms.term, document_terms.weight
+                        FROM document_terms
+                        JOIN documents ON documents.row_id = document_terms.row_id
+                        WHERE document_terms.term IN ({placeholders})
+                        """,
+                        tuple(chunk),
+                    ).fetchall()
+                    for article_id, term, weight in rows:
+                        article_key = str(article_id)
+                        scores[article_key] = (
+                            scores.get(article_key, 0.0)
+                            + float(weight) * query_weights[str(term)]
+                        )
             return {article_id: (score, None, None) for article_id, score in scores.items()}
 
         w_title, w_text = field_weights
-        with self._lock:
-            rows = self._connection.execute(
-                f"""
-                SELECT documents.article_id, field_document_terms.field, field_document_terms.term, field_document_terms.weight
-                FROM field_document_terms
-                JOIN documents ON documents.row_id = field_document_terms.row_id
-                WHERE field_document_terms.term IN ({placeholders})
-                """,
-                tuple(query_weights),
-            ).fetchall()
         title_scores: dict[str, float] = {}
         text_scores: dict[str, float] = {}
-        for article_id, field_name, term, weight in rows:
-            article_key = str(article_id)
-            contribution = float(weight) * query_weights[str(term)]
-            if field_name == "title":
-                title_scores[article_key] = title_scores.get(article_key, 0.0) + contribution
-            elif field_name == "text":
-                text_scores[article_key] = text_scores.get(article_key, 0.0) + contribution
+        with self._lock:
+            for chunk in _chunks(matched_terms):
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = self._connection.execute(
+                    f"""
+                    SELECT documents.article_id, field_document_terms.field,
+                           field_document_terms.term, field_document_terms.weight
+                    FROM field_document_terms
+                    JOIN documents ON documents.row_id = field_document_terms.row_id
+                    WHERE field_document_terms.term IN ({placeholders})
+                    """,
+                    tuple(chunk),
+                ).fetchall()
+                for article_id, field_name, term, weight in rows:
+                    article_key = str(article_id)
+                    contribution = float(weight) * query_weights[str(term)]
+                    if field_name == "title":
+                        title_scores[article_key] = (
+                            title_scores.get(article_key, 0.0) + contribution
+                        )
+                    elif field_name == "text":
+                        text_scores[article_key] = (
+                            text_scores.get(article_key, 0.0) + contribution
+                        )
 
         all_ids = set(title_scores) | set(text_scores)
         weighted_scores: dict[str, tuple[float, float | None, float | None]] = {}
@@ -190,13 +214,6 @@ class TFIDFRetriever:
                 weighted_scores[article_id] = (combined, t_score, b_score)
         return weighted_scores
 
-<<<<<<< HEAD
-    @staticmethod
-    def _query_variants(query: str) -> tuple[str, ...]:
-        """Normalize the query before tokenization."""
-        normalized = normalize_khmer(query).replace("\n", " ").strip()
-        return (normalized,) if normalized else ()
-
     def search(
         self,
         query: str,
@@ -205,6 +222,7 @@ class TFIDFRetriever:
         top_k: int = 5,
         title_weight: float | None = None,
         text_weight: float | None = None,
+        include_superseded: bool = True,
     ) -> list[dict[str, Any]]:
         """Return the top article matches; scores are TF-IDF cosine similarities.
 
@@ -213,30 +231,26 @@ class TFIDFRetriever:
         When provided, scores articles as a normalized weighted sum of the separate
         title/metadata cosine similarity and body text cosine similarity.
         """
-        self.load()
+        if top_k < 1 or candidate_count < 1:
+            raise ValueError("top_k and candidate_count must be positive")
         field_weights = (
             self._default_field_weights
             if title_weight is None and text_weight is None
             else self._resolve_field_weights(title_weight, text_weight)
         )
-        best_scores: dict[str, tuple[float, float | None, float | None]] = {}
-        for variant in self._query_variants(query):
-            for article_id, score_tuple in self._score_variant(variant, field_weights=field_weights).items():
-                previous = best_scores.get(article_id)
-                if previous is None or score_tuple[0] > previous[0]:
-                    best_scores[article_id] = score_tuple
-        limit = max(candidate_count, top_k)
-        ranked = sorted(best_scores.items(), key=lambda item: item[1][0], reverse=True)[:limit]
-=======
-    def search(self, query: str, *, candidate_count: int = 100, top_k: int = 5) -> list[dict[str, Any]]:
-        """Return the top article matches; scores are TF-IDF cosine similarities."""
         self.load()
-        scores = self._score(query)
+        scores = self._score(query, field_weights=field_weights)
+        eligible = [
+            (article_id, score_tuple)
+            for article_id, score_tuple in scores.items()
+            if self._in_search_scope(self._articles.get(article_id, {}), include_superseded)
+        ]
         limit = max(candidate_count, top_k)
-        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
+        ranked = sorted(eligible, key=lambda item: (-item[1][0], item[0]))[:limit]
         output = []
-        for rank, (article_id, (score, title_score, text_score)) in enumerate(ranked[:top_k], start=1):
+        for rank, (article_id, (score, title_score, text_score)) in enumerate(
+            ranked[:top_k], start=1
+        ):
             article = self._articles.get(article_id, {})
             item: dict[str, Any] = {
                 "rank": rank,
@@ -250,7 +264,9 @@ class TFIDFRetriever:
                 "article_text": article.get("text", ""),
                 "best_similarity": score,
                 "tfidf_score": score,
-                "matched_chunks": [{"chunk_id": article_id, "text": article.get("text", ""), "score": score}],
+                "matched_chunks": [
+                    {"chunk_id": article_id, "text": article.get("text", ""), "score": score}
+                ],
                 "source_url": article.get("source_url", ""),
                 "pdf_url": article.get("pdf_url", ""),
                 "retrieval_method": "tfidf",
@@ -261,21 +277,42 @@ class TFIDFRetriever:
             output.append(item)
         return output
 
-    def filter_options(self) -> dict[str, list[str]]:
+    def filter_options(self, *, include_superseded: bool = True) -> dict[str, list[str]]:
         self.load()
+        articles = [
+            article
+            for article in self._articles.values()
+            if self._in_search_scope(article, include_superseded)
+        ]
         return {
-            "titles": sorted({str(article.get("title", "")).strip() for article in self._articles.values() if article.get("title")} ),
-            "chapters": sorted({str(article.get("chapter_number", "")).strip() for article in self._articles.values() if article.get("chapter_number")} ),
-            "articles": sorted({str(article.get("article_number", "")).strip() for article in self._articles.values() if article.get("article_number")} ),
+            "titles": sorted(
+                {str(article.get("title", "")).strip() for article in articles if article.get("title")}
+            ),
+            "chapters": sorted(
+                {
+                    str(article.get("chapter_number", "")).strip()
+                    for article in articles
+                    if article.get("chapter_number")
+                }
+            ),
+            "articles": sorted(
+                {
+                    str(article.get("article_number", "")).strip()
+                    for article in articles
+                    if article.get("article_number")
+                }
+            ),
         }
 
     @staticmethod
     def format_context(results: list[dict[str, Any]]) -> str:
         return "\n\n---\n\n".join(
-            "\n".join([
-                f"Result {result['rank']}: {result['title']}",
-                f"Article: {result['article_number']}",
-                result["answer_context"],
-            ])
+            "\n".join(
+                [
+                    f"Result {result['rank']}: {result['title']}",
+                    f"Article: {result['article_number']}",
+                    result["answer_context"],
+                ]
+            )
             for result in results
         )

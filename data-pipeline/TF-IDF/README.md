@@ -23,7 +23,7 @@ When a user searches for a word such as `តុលាការ` (court), TF-IDF 
 | File or folder | What it does |
 | --- | --- |
 | `data/articles.jsonl` | Shared legal corpus. The pipeline supports article rows and nested book rows. |
-| `legalrag/retrieval/bm25/analyzer.py` | Shared Khmer tokenizer, normalization, and stopword handling. TF-IDF uses this so its comparison with BM25 is fair. |
+| `legalrag/retrieval/bm25/text_preprocessing.py` | Shared Khmer tokenizer, normalization, and stopword handling. TF-IDF uses this so its comparison with BM25 is fair. |
 | `data/stopwords_km.txt` | Khmer stopword list used by the shared tokenizer. |
 | `data-pipeline/TF-IDF/sqlite_index.py` | Reads articles, creates TF-IDF weights, and saves the SQLite index. |
 | `data-pipeline/TF-IDF/pipeline.py` | Command-line entry point that builds the index. |

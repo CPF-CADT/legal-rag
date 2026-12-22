@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from legalrag.retrieval.bm25.analyzer import Analyzer
+from legalrag.retrieval.bm25 import Analyzer
 from legalrag.retrieval.config import RetrievalConfig
 from legalrag.retrieval.normalization import normalize_khmer
 
-TOKENIZER_VERSION = "legalrag-bm25-analyzer-khmercut-v1"
+TOKENIZER_VERSION = "legalrag-bm25-analyzer-khmernltk-v1"
 
 
 @dataclass(frozen=True)
@@ -36,8 +36,16 @@ class PipelineConfig:
         return self._retrieval.article_path
 
     @property
+    def documents_csv(self) -> Path:
+        return self._retrieval.documents_csv
+
+    @property
+    def stopwords_path(self) -> Path:
+        return self._retrieval.stopwords_path
+
+    @property
     def tfidf_path(self) -> Path:
-        return self.output_dir / "tfidf.sqlite3"
+        return self._retrieval.tfidf_path
 
     def create_output_dirs(self) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -45,7 +53,7 @@ class PipelineConfig:
 
 @lru_cache(maxsize=1)
 def _analyzer() -> Analyzer:
-    return Analyzer(tokenizer="khmercut")
+    return Analyzer()
 
 
 def tokenize(text: str) -> list[str]:

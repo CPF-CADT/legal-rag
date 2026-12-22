@@ -17,25 +17,15 @@ for import_path in (PROJECT_ROOT, DATA_PIPELINE):
     if str(import_path) not in sys.path:
         sys.path.insert(0, str(import_path))
 
-<<<<<<< HEAD
-try:
-    from .article_ids import assign_article_ids
-    from .compat import PipelineConfig, tokenize
-    from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
-except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
-    from article_ids import assign_article_ids
-    from compat import PipelineConfig, tokenize
-    from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME, TOKENIZER_VERSION
-=======
 from legalrag.retrieval.articles import load_articles
 from legalrag.retrieval.bm25 import Analyzer
+from legalrag.retrieval.bm25.text_preprocessing import context_text
 from legalrag.retrieval.config import RetrievalConfig
 
 try:
     from .constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
 except ImportError:  # Allow `python data-pipeline/TF-IDF/sqlite_index.py`.
     from constants import IDF_SCHEME, TFIDF_VERSION, TF_SCHEME
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
 
 
 def sha256(path: Path) -> str:
@@ -45,30 +35,6 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-<<<<<<< HEAD
-def _article_title_text(article: dict[str, object]) -> str:
-    """Return title and structural metadata fields for field-weighted scoring."""
-    return " ".join(
-        str(article.get(field, ""))
-        for field in ("title", "article_number", "chapter_number", "chapter_title")
-        if article.get(field)
-    )
-
-
-def _article_body_text(article: dict[str, object]) -> str:
-    """Return the article body/description text for field-weighted scoring."""
-    return str(article.get("text", "") or "")
-
-
-def _article_search_text(article: dict[str, object]) -> str:
-    """Match the BM25 input fields for an apples-to-apples comparison."""
-    return " ".join(
-        str(article.get(field, ""))
-        for field in ("title", "article_number", "chapter_number", "chapter_title", "text")
-        if article.get(field)
-    )
 
 
 def _normalized_tfidf_weights(
@@ -88,20 +54,9 @@ def _normalized_tfidf_weights(
     return {term: weight / norm for term, weight in unnormalized.items()}
 
 
-def _read_articles(path: Path) -> list[dict[str, object]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def build_index(config: PipelineConfig | None = None) -> Path:
-=======
 def build_index(config: RetrievalConfig | None = None) -> Path:
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     """Create a SQLite index with L2-normalized TF-IDF document vectors."""
-    config = config or RetrievalConfig(project_root=Path.cwd())
+    config = config or RetrievalConfig(project_root=PROJECT_ROOT)
     if not config.article_path.exists():
         raise FileNotFoundError(f"articles.jsonl is required: {config.article_path}")
 
@@ -114,18 +69,18 @@ def build_index(config: RetrievalConfig | None = None) -> Path:
     if temporary_path.exists():
         temporary_path.unlink()
 
-<<<<<<< HEAD
-    article_ids = assign_article_ids(articles)
-    title_token_rows = [tokenize(_article_title_text(article)) for article in articles]
-    body_token_rows = [tokenize(_article_body_text(article)) for article in articles]
+    analyzer = Analyzer(project_root=config.project_root)
+    title_token_rows = [
+        analyzer.analyze(context_text(article)) for article in articles.values()
+    ]
+    body_token_rows = [
+        analyzer.analyze(str(article.get("text", "") or ""))
+        for article in articles.values()
+    ]
     token_rows = [
         title_tokens + body_tokens
         for title_tokens, body_tokens in zip(title_token_rows, body_token_rows)
     ]
-=======
-    analyzer = Analyzer(project_root=config.project_root)
-    token_rows = [analyzer.analyze_document(article) for article in articles.values()]
->>>>>>> 06943692d6e6c2f1a4e328e0a827cbf1f6f1cfc7
     document_frequency: Counter[str] = Counter()
     for tokens in token_rows:
         document_frequency.update(set(tokens))

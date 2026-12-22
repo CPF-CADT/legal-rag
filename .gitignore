@@ -45,6 +45,7 @@ apps/telegram_bot/telegram_bot.pid
 htmlcov/
 
 # Project-generated files
+/data-archive/
 !data/
 data/*
 !data/articles.jsonl
@@ -52,6 +53,10 @@ data/*
 !data/khmer_legals_source.csv
 !data/stopwords_km.txt
 !data/stopwords_query.txt
+!data/judement/
+data/judement/*
+!data/judement/index.html
+!data/judgements.jsonl
 keys.txt
 ncdd_laws/
 ncdd_ocr/

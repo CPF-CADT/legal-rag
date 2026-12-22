@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 import json
 import logging
@@ -136,12 +138,44 @@ def _compact(text: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFC", text))
 
 
+def _parse_claim(claim: Any, source_count: int) -> tuple[str, int] | None:
+    if not isinstance(claim, dict):
+        return None
+    text, source_id = claim.get("text"), claim.get("source_id")
+    if not isinstance(text, str) or type(source_id) is not int or not 1 <= source_id <= source_count:
+        return None
+    text = remove_inline_references(text)
+    return (text, source_id) if text else None
+
+
+def _complete_claims(raw: str) -> Iterator[dict]:
+    prefix = re.match(r'\s*\{\s*"claims"\s*:\s*\[', raw)
+    if not prefix:
+        return
+    decoder = json.JSONDecoder()
+    remaining = raw[prefix.end():].lstrip()
+    for _ in range(MAX_ANSWER_SOURCES):
+        if not remaining.startswith("{"):
+            return
+        try:
+            claim, end = decoder.raw_decode(remaining)
+        except json.JSONDecodeError:
+            return
+        remaining = remaining[end:].lstrip()
+        if remaining[:1] not in (",", "]"):
+            return
+        yield claim
+        if remaining.startswith("]"):
+            return
+        remaining = remaining[1:].lstrip()
+
+
 def parse_answer_with_sources(
     raw: str,
     results: list[dict[str, Any]],
     question: str = "",
 ) -> tuple[str, list[dict[str, Any]]] | None:
-    """Validate each generated claim against an exact excerpt from its source."""
+    """Parse the completed answer and resolve its source IDs."""
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
@@ -154,17 +188,13 @@ def parse_answer_with_sources(
     texts: list[str] = []
     source_ids: list[int] = []
     for claim in claims:
-        if not isinstance(claim, dict):
+        parsed = _parse_claim(claim, len(results))
+        if parsed is None:
             return None
-        statement, source_id = claim.get("text"), claim.get("source_id")
-        if (not isinstance(statement, str) or not statement.strip()
-                or type(source_id) is not int or not 1 <= source_id <= len(results)):
-            return None
-        texts.append(remove_inline_references(statement))
+        text, source_id = parsed
+        texts.append(text)
         if source_id not in source_ids:
             source_ids.append(source_id)
-    if len(source_ids) > MAX_ANSWER_SOURCES or any(not text for text in texts):
-        return None
     answer = " ".join(texts)
     sources = [
         {key: value for key, value in results[number - 1].items() if key != "_answer_passages"}
@@ -228,7 +258,34 @@ class AnswerService:
             selected = parse_selected_sources(self.generator.generate(prompt), selected)
         return [{**row, "rank": rank} for rank, row in enumerate(selected, 1)]
 
+    def _stream_text(self, prompt: str, source_count: int) -> Generator[str, None, str]:
+        raw = ""
+        emitted = 0
+        show_claims = True
+        with closing(self.generator.stream(prompt)) as chunks:
+            for chunk in chunks:
+                raw += chunk
+                if not show_claims:
+                    continue
+                for index, claim in enumerate(_complete_claims(raw)):
+                    if index < emitted:
+                        continue
+                    parsed = _parse_claim(claim, source_count)
+                    if parsed is None or any(marker in parsed[0] for marker in INSUFFICIENT_ANSWER_MARKERS):
+                        show_claims = False
+                        break
+                    emitted += 1
+                    yield parsed[0]
+        return raw
+
     def answer(self, question: str, *, top_k: int | None = None) -> AnswerResult:
+        result = next(self.stream_answer(question, top_k=top_k, stream=False))
+        assert isinstance(result, AnswerResult)
+        return result
+
+    def stream_answer(
+        self, question: str, *, top_k: int | None = None, stream: bool = True,
+    ) -> Iterator[str | AnswerResult]:
         started = time.perf_counter()
         retrieval_top_k = self.top_k if top_k is None else top_k
         candidates = self.retriever.search(
@@ -248,7 +305,8 @@ class AnswerService:
                 (retrieved_at - started) * 1000,
                 (time.perf_counter() - started) * 1000,
             )
-            return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            yield AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            return
 
         budget = prompt_budget(self.generator)
         try:
@@ -256,16 +314,22 @@ class AnswerService:
         except Exception as exc:
             raise AnswerGenerationError(exc, "", candidates) from exc
         if not results:
-            return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            yield AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            return
         results, context = pack_answer_passages(
             question, results, self.retriever.format_context,
             lambda q, c: build_prompt(q, c, self.prompt_template), budget,
         )
         if not results:
-            return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            yield AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {})
+            return
         prompt = build_prompt(question, context, self.prompt_template)
         try:
-            parsed = parse_answer_with_sources(self.generator.generate(prompt), results, question)
+            if stream and callable(getattr(self.generator, "stream", None)):
+                raw = yield from self._stream_text(prompt, len(results))
+            else:
+                raw = self.generator.generate(prompt)
+            parsed = parse_answer_with_sources(raw, results, question)
         except Exception as exc:
             raise AnswerGenerationError(exc, context, results) from exc
         timing_logger.info(
@@ -275,13 +339,16 @@ class AnswerService:
             (time.perf_counter() - started) * 1000,
         )
         if parsed is None:
-            return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {}, context)
+            yield AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {}, context)
+            return
         answer, sources = parsed
         if any(marker in answer for marker in INSUFFICIENT_ANSWER_MARKERS):
-            return AnswerResult(answer, [], False, {}, context)
+            yield AnswerResult(answer, [], False, {}, context)
+            return
         if not sources:
-            return AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {}, context)
-        return AnswerResult(
+            yield AnswerResult(INSUFFICIENT_EVIDENCE_MESSAGE, [], False, {}, context)
+            return
+        yield AnswerResult(
             answer,
             sources,
             True,

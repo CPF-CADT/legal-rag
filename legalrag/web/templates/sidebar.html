@@ -1,0 +1,13 @@
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-head"><a class="brand" href="/">⚖ <span>ជំនួយការច្បាប់</span></a><button type="button" class="icon-button" id="close-sidebar" aria-label="បិទម៉ឺនុយ">✕</button></div>
+  {% if article_sidebar %}
+    <a class="side-action" href="/chat?new=1">＋ កិច្ចសន្ទនាថ្មី</a>
+  {% else %}
+    <button type="button" class="side-action" id="new-chat">＋ កិច្ចសន្ទនាថ្មី</button>
+  {% endif %}
+  <nav class="sessions" id="sessions" aria-label="កិច្ចសន្ទនា"></nav>
+  <div class="sidebar-bottom">
+    <a class="side-action" href="/search">⌕ ស្វែងរកមាត្រាច្បាប់</a>
+    <a class="side-action" href="/data/judement/">ផ្ទៀងផ្ទាត់លទ្ធផលស្វែងរក</a>
+  </div>
+</aside>

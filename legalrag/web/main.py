@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass, field
 from collections import defaultdict, deque
 from functools import cache
@@ -13,10 +15,10 @@ from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -251,6 +253,18 @@ def create_app(
     def search_page(request: Request):
         return templates.TemplateResponse(request, "search.html")
 
+    @app.get("/judgements", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/data/judement/", response_class=HTMLResponse, include_in_schema=False)
+    def judgements_page():
+        return FileResponse(app_settings.project_root / "data" / "judement" / "index.html", media_type="text/html")
+
+    @app.get("/data/judgements.jsonl", include_in_schema=False)
+    def judgements_data():
+        path = app_settings.project_root / "data" / "judgements.jsonl"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="judgements.jsonl not found")
+        return FileResponse(path, media_type="text/plain; charset=utf-8")
+
     @app.get("/articles/{document_id}/{article_number}", response_class=HTMLResponse, include_in_schema=False)
     def article_page(request: Request, document_id: str, article_number: str):
         runtime: AppState = request.app.state.runtime
@@ -286,6 +300,57 @@ def create_app(
         if not same_origin(request):
             return _error_response(request, "FORBIDDEN", "cross-origin request", 403)
         return summarize(payload, request)
+
+    @app.post("/web/summarize/stream", response_model=None, include_in_schema=False)
+    def web_summary_stream(payload: QueryRequest, request: Request) -> StreamingResponse | JSONResponse:
+        if not same_origin(request):
+            return _error_response(request, "FORBIDDEN", "cross-origin request", 403)
+        if (error := _query_limit_error(request, payload.query)) is not None:
+            return error
+        answer_service = request.app.state.runtime.answer_service
+        if answer_service is None:
+            return _error_response(request, "LLM_UNAVAILABLE", "summary generation is unavailable", 502)
+
+        async def events():
+            loop = asyncio.get_running_loop()
+            queue: asyncio.Queue[str | None] = asyncio.Queue()
+            disconnected = threading.Event()
+
+            def publish(event: str | None) -> None:
+                if not disconnected.is_set():
+                    loop.call_soon_threadsafe(queue.put_nowait, event)
+
+            def produce() -> None:
+                # Keep blocking retrieval and Ollama reads on one worker while the response streams.
+                try:
+                    with closing(SummarizeService(answer_service).stream(payload.query, payload.top_k)) as summaries:
+                        for item in summaries:
+                            if disconnected.is_set():
+                                return
+                            event = {"type": "claim", "text": item} if isinstance(item, str) else {
+                                "type": "done", "result": item.model_dump(),
+                            }
+                            publish(json.dumps(event, ensure_ascii=False) + "\n")
+                except Exception as exc:
+                    logger.exception("legalrag_summary_stream_failed")
+                    code = "RETRIEVAL_UNAVAILABLE" if isinstance(exc, RetrievalUnavailableError) else "LLM_UNAVAILABLE"
+                    publish(json.dumps({"type": "error", "code": code}) + "\n")
+                finally:
+                    publish(None)
+
+            worker = loop.run_in_executor(None, produce)
+            try:
+                while (event := await queue.get()) is not None:
+                    yield event
+            finally:
+                disconnected.set()
+                worker.cancel()
+
+        return StreamingResponse(
+            events(),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     return app
 

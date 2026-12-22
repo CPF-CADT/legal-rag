@@ -62,13 +62,23 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-ARTICLES_PATH = Path(
-    os.getenv("LEGALRAG_ARTICLES_PATH", PROJECT_ROOT / "data" / "dense_retrieval" / "articles.jsonl")
+
+def _project_path(env_name: str, default: Path) -> Path:
+    """Resolve relative path overrides from the repository root on any OS."""
+    value = os.getenv(env_name)
+    if not value:
+        return default
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+ARTICLES_PATH = _project_path(
+    "LEGALRAG_ARTICLES_PATH", PROJECT_ROOT / "data" / "dense_retrieval" / "articles.jsonl"
 )
 CODES_META_PATH = PROJECT_ROOT / "data" / "legal_codes" / "source" / "codes.json"
 CSV_META_PATH = PROJECT_ROOT / "data" / "khmer_legals_source.csv"
-APPENDIX_PATH = Path(
-    os.getenv("LEGALRAG_APPENDIX_PATH", PROJECT_ROOT / "data" / "judgement" / "appendix.json")
+APPENDIX_PATH = _project_path(
+    "LEGALRAG_APPENDIX_PATH", PROJECT_ROOT / "data" / "judgement" / "appendix.json"
 )
 
 
@@ -77,6 +87,41 @@ def _clean_excerpt(text: str, max_len: int = 210) -> str:
     if len(compact) <= max_len:
         return compact
     return compact[: max_len - 1].rstrip() + "…"
+
+
+def _article_rows(record: dict[str, Any]):
+    """Yield flat article rows from either corpus JSONL layout."""
+    if "document_id" in record and "article_id" in record:
+        yield record
+        return
+
+    book_id = record.get("book_id")
+    if not book_id:
+        return
+    book = {k: v for k, v in record.items() if k not in ("chapters", "articles")}
+
+    def emit(article: dict[str, Any], chapter: dict[str, Any] | None = None,
+             section: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {
+            **book,
+            "document_id": str(book_id),
+            "article_id": article.get("article_id"),
+            "article_number": article.get("number"),
+            "chapter_number": chapter.get("number") if chapter else None,
+            "chapter_title": chapter.get("title", "") if chapter else "",
+            "section_number": section.get("number") if section else None,
+            "section_title": section.get("title", "") if section else "",
+            "text": article.get("text", ""),
+        }
+
+    for article in record.get("articles", []):
+        yield emit(article)
+    for chapter in record.get("chapters", []):
+        for article in chapter.get("articles", []):
+            yield emit(article, chapter)
+        for section in chapter.get("sections", []):
+            for article in section.get("articles", []):
+                yield emit(article, chapter, section)
 
 
 class CorpusStore:
@@ -119,43 +164,43 @@ class CorpusStore:
             for line in f:
                 if not line.strip():
                     continue
-                row = json.loads(line)
-                did = str(row.get("document_id") or "").strip()
-                aid = str(row.get("article_id") or "").strip()
-                if not did or not aid:
-                    continue
+                for row in _article_rows(json.loads(line)):
+                    did = str(row.get("document_id") or "").strip()
+                    aid = str(row.get("article_id") or "").strip()
+                    if not did or not aid:
+                        continue
 
-                if did not in self.articles_by_doc:
-                    self.articles_by_doc[did] = []
-                    doc_order.append(did)
-                    doc_chapters[did] = []
-                    doc_chapters_seen[did] = set()
-                    doc_first_row[did] = row
+                    if did not in self.articles_by_doc:
+                        self.articles_by_doc[did] = []
+                        doc_order.append(did)
+                        doc_chapters[did] = []
+                        doc_chapters_seen[did] = set()
+                        doc_first_row[did] = row
 
-                chapter_title = (row.get("chapter_title") or "").strip()
-                if chapter_title and chapter_title not in doc_chapters_seen[did]:
-                    doc_chapters_seen[did].add(chapter_title)
-                    doc_chapters[did].append(chapter_title)
+                    chapter_title = (row.get("chapter_title") or "").strip()
+                    if chapter_title and chapter_title not in doc_chapters_seen[did]:
+                        doc_chapters_seen[did].add(chapter_title)
+                        doc_chapters[did].append(chapter_title)
 
-                article = {
-                    "article_id": aid,
-                    "document_id": did,
-                    "article_number": str(row.get("article_number") or ""),
-                    "chapter_number": row.get("chapter_number"),
-                    "chapter_title": chapter_title,
-                    "section_number": row.get("section_number"),
-                    "section_title": (row.get("section_title") or "").strip(),
-                    "title": (row.get("title") or "").strip(),
-                    "document_type": (row.get("document_type") or "").strip(),
-                    "domain": (row.get("domain") or "").strip(),
-                    "publication_date": str(row.get("publication_date") or "").strip(),
-                    "source_url": (row.get("source_url") or "").strip(),
-                    "pdf_url": (row.get("pdf_url") or "").strip(),
-                    "text": (row.get("text") or "").strip(),
-                }
-                self.articles_by_doc[did].append(article)
-                self.articles_by_id[aid] = article
-                self.all_articles.append(article)
+                    article = {
+                        "article_id": aid,
+                        "document_id": did,
+                        "article_number": str(row.get("article_number") or ""),
+                        "chapter_number": row.get("chapter_number"),
+                        "chapter_title": chapter_title,
+                        "section_number": row.get("section_number"),
+                        "section_title": (row.get("section_title") or "").strip(),
+                        "title": (row.get("title") or "").strip(),
+                        "document_type": (row.get("document_type") or "").strip(),
+                        "domain": (row.get("domain") or "").strip(),
+                        "publication_date": str(row.get("publication_date") or "").strip(),
+                        "source_url": (row.get("source_url") or "").strip(),
+                        "pdf_url": (row.get("pdf_url") or "").strip(),
+                        "text": (row.get("text") or "").strip(),
+                    }
+                    self.articles_by_doc[did].append(article)
+                    self.articles_by_id[aid] = article
+                    self.all_articles.append(article)
 
         cat_map: dict[str, str] = {}
         books: list[dict[str, Any]] = []
@@ -222,7 +267,7 @@ class CorpusStore:
                     (core_info.get("pdf_url") if core_info else None)
                     or (first.get("pdf_url") or "")
                     or (csv_info.get("pdf_url") if csv_info else "")
-                ).strip(),
+                ).strip(), # type: ignore
                 "chapters": doc_chapters[did],
             }
             books.append(book)
@@ -432,7 +477,7 @@ def make_handler(corpus_store: CorpusStore, appendix_store: AppendixStorage) -> 
     class StudioHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, fmt: str, *args: Any) -> None:
+        def log_message(self, fmt: str, *args: Any) -> None: # type: ignore
             # Concise server log
             print(f"[GT-Studio] {self.address_string()} - {fmt % args}")
 

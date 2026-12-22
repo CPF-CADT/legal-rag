@@ -27,6 +27,7 @@ from .schemas import FilterOptionsResponse, HealthResponse, QueryRequest, ReadyR
 from legalrag.web.contracts import AnswerPort, LLMUnavailableError, RetrievalUnavailableError, RetrieverPort
 
 logger = logging.getLogger(__name__)
+timing_logger = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -163,12 +164,21 @@ def create_app(
             return _error_response(request, "VALIDATION_ERROR", "query is too long", 422)
         if runtime.retriever is None:
             return _error_response(request, "RETRIEVAL_UNAVAILABLE", "retrieval is unavailable", 503)
+        started = time.perf_counter()
         try:
-            return SearchService(runtime.retriever, runtime.settings).search(
+            response = SearchService(runtime.retriever, runtime.settings).search(
                 payload.query, payload.top_k, payload.filters
             )
+            timing_logger.info(
+                "search_handler_timing request_id=%s total_ms=%.1f results=%d filtered=%s",
+                request.state.request_id,
+                (time.perf_counter() - started) * 1000,
+                response.count,
+                bool(payload.filters),
+            )
+            return response
         except Exception:
-            logger.exception("legalrag_search_failed")
+            logger.exception("legalrag_search_failed elapsed_ms=%.1f", (time.perf_counter() - started) * 1000)
             return _error_response(request, "RETRIEVAL_UNAVAILABLE", "retrieval is unavailable", 503)
 
     @app.get("/api/filters", response_model=FilterOptionsResponse, tags=["legal"])

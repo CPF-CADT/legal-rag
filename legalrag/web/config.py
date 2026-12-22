@@ -15,7 +15,7 @@ class Settings:
     host: str = "0.0.0.0"
     port: int = 8000
     candidate_count: int = 50
-    default_top_k: int = 5
+    default_top_k: int = 3
     max_top_k: int = 20
     min_similarity: float = 0.35
     neighbor_count: int = 1
@@ -34,7 +34,7 @@ class Settings:
             host=os.getenv("FASTAPI_HOST", "0.0.0.0"),
             port=int(os.getenv("FASTAPI_PORT", "8000")),
             candidate_count=int(os.getenv("DENSE_RETRIEVAL_CANDIDATE_COUNT", "50")),
-            default_top_k=int(os.getenv("DENSE_RETRIEVAL_TOP_K", "5")),
+            default_top_k=int(os.getenv("DENSE_RETRIEVAL_TOP_K", "3")),
             max_top_k=int(os.getenv("FASTAPI_MAX_TOP_K", "20")),
             min_similarity=float(os.getenv("DENSE_RETRIEVAL_MIN_SIMILARITY", "0.35")),
             neighbor_count=int(os.getenv("DENSE_RETRIEVAL_NEIGHBOR_COUNT", "1")),

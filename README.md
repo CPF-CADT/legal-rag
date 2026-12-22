@@ -66,12 +66,15 @@ The main uncertainties are:
 ## 6. BM25 keyword search
 
 Run from the repository root:
+Label Gorund Truth
 
 ```bash
-python -m legalrag.retrieval.bm25 build                      # writes data/bm25/
-python -m legalrag.retrieval.bm25 search "ទោសលួច" --top-k 5
-python -m legalrag.retrieval.bm25 explain "ទោសលួច" "core-Criminal Code-357"
-python -m unittest discover -s tests
+./.venv/bin/python -m apps.ground_truth_studio.server
+```
+
+Run web applicaion
+```bash
+.venv/bin/python -m uvicorn legalrag.web.main:app --reload
 ```
 
 Rebuild after changing `data/articles.jsonl`, the stopwords or the tokenizer.

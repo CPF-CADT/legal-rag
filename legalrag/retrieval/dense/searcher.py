@@ -7,7 +7,9 @@ OCR files, create chunks, or rebuild the index during a user request.
 from __future__ import annotations
 
 from datetime import date
+import logging
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,8 @@ from ..articles import ArticleRetriever, load_articles
 from ..config import RetrievalConfig
 from .text_preprocessing import normalize_text
 from .index import LocalDenseIndex
+
+timing_logger = logging.getLogger("uvicorn.error")
 
 
 class DenseRetriever(ArticleRetriever):
@@ -100,10 +104,13 @@ class DenseRetriever(ArticleRetriever):
             raise RuntimeError("Dense retriever did not finish loading")
         if not query or not query.strip():
             raise ValueError("Query must not be empty")
-        if top_k < 1 or candidate_count < 1 or rerank_article_count < top_k:
-            raise ValueError("Counts must be positive and rerank_article_count must be at least top_k")
+        if top_k < 1 or candidate_count < 1 or rerank_article_count < 1:
+            raise ValueError("Counts must be positive")
+        rerank_article_count = max(rerank_article_count, top_k)
 
+        started = time.perf_counter()
         query_vector = self._index.encode_query(self._model, query)
+        encoded_at = time.perf_counter()
         articles = self._articles or {}
 
         def eligible(article_id: str) -> bool:
@@ -114,6 +121,9 @@ class DenseRetriever(ArticleRetriever):
             query_vector, article_count=rerank_article_count,
             candidate_count=candidate_count, eligible=eligible,
         )
+        ranked_at = time.perf_counter()
+        rerank_prepare_ms = 0.0
+        rerank_predict_ms = 0.0
         if on_candidates is not None:
             on_candidates([article_id for article_id, _ in ranked[:rerank_article_count]])
         if self._reranker is not None and ranked:
@@ -142,9 +152,12 @@ class DenseRetriever(ArticleRetriever):
                     if article_offsets:
                         pairs.append((cleaned_query, text[article_offsets[0][0]:article_offsets[-1][1]]))
                         article_ids.append(article_id)
+            prepared_at = time.perf_counter()
             scores = self._reranker.predict(
                 pairs, batch_size=self.config.reranker_batch_size, show_progress_bar=False,
             )
+            rerank_prepare_ms = (prepared_at - ranked_at) * 1000
+            rerank_predict_ms = (time.perf_counter() - prepared_at) * 1000
             article_scores = {}
             for article_id, score in zip(article_ids, scores):
                 article_scores[article_id] = max(article_scores.get(article_id, float("-inf")), float(score))
@@ -177,6 +190,17 @@ class DenseRetriever(ArticleRetriever):
                     "pdf_url": article.get("pdf_url", ""),
                 }
             )
+        timing_logger.info(
+            "dense_search_timing encode_ms=%.1f faiss_ms=%.1f rerank_prepare_ms=%.1f "
+            "rerank_predict_ms=%.1f total_ms=%.1f candidates=%d results=%d",
+            (encoded_at - started) * 1000,
+            (ranked_at - encoded_at) * 1000,
+            rerank_prepare_ms,
+            rerank_predict_ms,
+            (time.perf_counter() - started) * 1000,
+            len(ranked),
+            len(output),
+        )
         return output
 
     @staticmethod

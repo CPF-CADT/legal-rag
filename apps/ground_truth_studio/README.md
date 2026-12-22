@@ -1,44 +1,27 @@
-# LegalRAG Ground Truth Studio
+# Ground Truth Studio
 
-Cross-platform (Windows, macOS, Linux) web UI for browsing Cambodian legal books & articles and creating ground-truth JSONL annotations in `data/judgement/appendix.json`.
+Run these commands from the **repository root** (`legal-rag`), not from this
+directory. The server locates its data and static files relative to `server.py`,
+so the checkout can be anywhere on either OS.
 
-Requires **only Python 3.10+** (zero third-party Python packages needed).
+## macOS / Linux
 
-## Quick Start
-
-### Windows
-- **Double-click** `apps\ground_truth_studio\start.bat`
-- Or run in PowerShell / Command Prompt from the repository root:
-  ```powershell
-  python -m apps.ground_truth_studio.server --open
-  ```
-
-### macOS
-- **Double-click** `apps/ground_truth_studio/start.command` (or run `chmod +x apps/ground_truth_studio/start.command apps/ground_truth_studio/start.sh` once)
-- Or run in Terminal from the repository root:
-  ```bash
-  ./apps/ground_truth_studio/start.sh
-  ```
-
-### Linux
-```bash
-./apps/ground_truth_studio/start.sh
-```
-Or directly with Python:
-```bash
-python3 -m apps.ground_truth_studio.server --open
+```sh
+./.venv/bin/python -m apps.ground_truth_studio.server
 ```
 
-## CLI Options
-```bash
-python -m apps.ground_truth_studio.server --host 127.0.0.1 --port 8088 --open
-```
-- `--host` — Bind address (default: `127.0.0.1`, or `0.0.0.0` for LAN access)
-- `--port` — Preferred port (default: `8088`; automatically tries next available port if busy)
-- `--appendix` — Output file path (default: `data/judgement/appendix.json`)
-- `--open` — Automatically opens your default web browser
+## Windows (PowerShell)
 
-## Shortcuts
-- `Ctrl+K` (Windows/Linux) or `Cmd+K` (macOS): Focus global article search
-- `Ctrl+S` (Windows/Linux) or `Cmd+S` (macOS): Save current Ground Truth entry (when sidebar is open)
-- `Esc`: Close article preview modal or narrow-window sidebar drawer
+```powershell
+.\.venv\Scripts\python.exe -m apps.ground_truth_studio.server
+```
+
+Open <http://127.0.0.1:8088/> after starting the server. If you have not
+created `.venv`, create it first with `python -m venv .venv` (or `py -m venv
+.venv` on Windows).
+
+The default corpus is `data/dense_retrieval/articles.jsonl`. Saved annotations
+go to `data/judgement/appendix.json`. Set `LEGALRAG_ARTICLES_PATH` or
+`LEGALRAG_APPENDIX_PATH` to override either path. Relative overrides are
+resolved from the repository root; absolute overrides use the path syntax of
+the operating system running the server.

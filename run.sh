@@ -40,10 +40,12 @@ root = Path.cwd()
 load_dotenv(root / ".env")
 config = RetrievalConfig(root)
 backend = env("RETRIEVAL_BACKEND", "dense").lower()
-manifest = config.bm25_path / "manifest.json" if backend == "bm25" else config.faiss_manifest_path
-if not config.article_path.is_file() or not manifest.is_file():
+manifests = [config.bm25_path / "manifest.json"]
+if backend != "bm25":
+    manifests.append(config.faiss_manifest_path)
+if not config.article_path.is_file() or any(not path.is_file() for path in manifests):
     raise SystemExit(
-        f"Prepared retrieval data is missing. Need {config.article_path} and {manifest}. "
+        f"Prepared retrieval data is missing. Need {config.article_path} and {manifests}. "
         "Run the data preparation and retrieval build notebooks first."
     )
 PY_CHECK

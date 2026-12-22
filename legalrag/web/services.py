@@ -41,8 +41,14 @@ class SearchService:
 
     def search(self, query: str, top_k: int, filters: SearchFilters | None = None) -> SearchResponse:
         candidate_count = max(self.settings.candidate_count, top_k)
+        retrieval_query = query
+        if filters and filters.article_number:
+            from legalrag.retrieval.routing import referenced_article_number
+
+            if referenced_article_number(query) is None:
+                retrieval_query = f"{query} មាត្រា {filters.article_number}"
         results = self.retriever.search(
-            query,
+            retrieval_query,
             candidate_count=candidate_count,
             top_k=candidate_count if filters else top_k,
         )

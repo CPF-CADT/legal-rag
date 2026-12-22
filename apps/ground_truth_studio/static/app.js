@@ -41,6 +41,7 @@
     globalSearchForm: document.getElementById("global-search-form"),
     globalSearchInput: document.getElementById("global-search-input"),
     workspace: document.getElementById("workspace"),
+    sidebarBackdrop: document.getElementById("sidebar-backdrop"),
     toggleGtSidebarBtn: document.getElementById("toggle-gt-sidebar-btn"),
     toggleGtBadge: document.getElementById("toggle-gt-badge"),
     closeGtSidebarBtn: document.getElementById("close-gt-sidebar-btn"),
@@ -116,6 +117,13 @@
     const nowPart = String(Date.now()); // 13 digits
     const randPart = String(Math.floor(100000 + Math.random() * 900000)); // 6 digits
     return nowPart + randPart;
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && typeof window.CSS.escape === "function") {
+      return window.CSS.escape(value);
+    }
+    return String(value).replace(/([^\w-])/g, "\\$1");
   }
 
   function escapeHtml(value) {
@@ -532,7 +540,7 @@
     item.relevance = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
     updateJsonPreview();
     // Update visible score badge in sidebar & article list without losing input focus
-    const card = els.selectedList.querySelector(`[data-selected-id="${CSS.escape(articleId)}"]`);
+    const card = els.selectedList.querySelector(`[data-selected-id="${cssEscape(articleId)}"]`);
     if (card) {
       const tag = card.querySelector(".score-tag");
       if (tag) {
@@ -547,7 +555,7 @@
     const container = state.view === "articles" ? els.articlesList : state.view === "search" ? els.searchResultsList : null;
     if (!container) return;
     const item = state.selectedArticles.find((x) => x.article_id === articleId);
-    const card = container.querySelector(`.article-card[data-article-id="${CSS.escape(articleId)}"]`);
+    const card = container.querySelector(`.article-card[data-article-id="${cssEscape(articleId)}"]`);
     if (!card) return;
     const btn = card.querySelector(".toggle-article-btn");
     if (item) {
@@ -674,6 +682,9 @@
   function setSidebarOpen(isOpen) {
     state.sidebarOpen = Boolean(isOpen);
     els.gtSidebar.hidden = !state.sidebarOpen;
+    if (els.sidebarBackdrop) {
+      els.sidebarBackdrop.hidden = !state.sidebarOpen;
+    }
     els.workspace.classList.toggle("sidebar-closed", !state.sidebarOpen);
     els.toggleGtSidebarBtn.setAttribute("aria-expanded", String(state.sidebarOpen));
     els.toggleGtSidebarBtn.classList.toggle("btn-primary", !state.sidebarOpen);
@@ -900,7 +911,7 @@
       setArticleScore(qScoreBtn.dataset.articleId, qScoreBtn.dataset.score);
       // Sync numeric input in sidebar too
       const input = els.selectedList.querySelector(
-        `input[data-article-id="${CSS.escape(qScoreBtn.dataset.articleId)}"]`
+        `input[data-article-id="${cssEscape(qScoreBtn.dataset.articleId)}"]`
       );
       if (input) input.value = qScoreBtn.dataset.score;
       return;
@@ -928,6 +939,9 @@
   // Sidebar toggle & tabs
   els.toggleGtSidebarBtn.addEventListener("click", () => setSidebarOpen(!state.sidebarOpen));
   els.closeGtSidebarBtn.addEventListener("click", () => setSidebarOpen(false));
+  if (els.sidebarBackdrop) {
+    els.sidebarBackdrop.addEventListener("click", () => setSidebarOpen(false));
+  }
   els.tabEditorBtn.addEventListener("click", () => switchSidebarTab("editor"));
   els.tabSavedBtn.addEventListener("click", () => switchSidebarTab("saved"));
 
@@ -1005,8 +1019,22 @@
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !els.articleModal.hidden) {
-      els.articleModal.hidden = true;
+    if (e.key === "Escape") {
+      if (!els.articleModal.hidden) {
+        els.articleModal.hidden = true;
+      } else if (state.sidebarOpen && window.innerWidth <= 900) {
+        setSidebarOpen(false);
+      }
+      return;
+    }
+    // Cross-OS shortcuts: Cmd on macOS, Ctrl on Windows/Linux
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      els.globalSearchInput.focus();
+      els.globalSearchInput.select();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && state.sidebarOpen) {
+      e.preventDefault();
+      saveGroundTruth();
     }
   });
 

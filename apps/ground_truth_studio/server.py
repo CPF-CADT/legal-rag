@@ -11,17 +11,53 @@ annotations in JSONL format to data/judgement/appendix.json.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import mimetypes
 import os
 import re
+import socket
+import sys
 import threading
+import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+
+# Ensure consistent MIME types across Windows (registry quirks), macOS, and Linux
+mimetypes.add_type("text/html", ".html")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+
+def _configure_stdio_utf8() -> None:
+    """Prevent UnicodeEncodeError on Windows legacy codepages (e.g. cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _display_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    """Cross-OS HTTP server that allows fast restarts on macOS/Linux and clean shutdown on Windows."""
+
+    allow_reuse_address = True
+    daemon_threads = True
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -322,7 +358,9 @@ class AppendixStorage:
         tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
         lines = [json.dumps(rec, ensure_ascii=False, separators=(",", ":")) for rec in records]
         content = ("\n".join(lines) + "\n") if lines else ""
-        tmp_path.write_text(content, encoding="utf-8")
+        # Always write LF line endings so appendix.json is identical across Windows, macOS, and Linux
+        with tmp_path.open("w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
         tmp_path.replace(self.path)
 
     def list_records(self) -> list[dict[str, Any]]:
@@ -464,7 +502,7 @@ def make_handler(corpus_store: CorpusStore, appendix_store: AppendixStorage) -> 
                         "total_books": len(corpus_store.books),
                         "total_articles": len(corpus_store.all_articles),
                         "categories": corpus_store.categories,
-                        "appendix_path": str(appendix_store.path),
+                        "appendix_path": _display_path(appendix_store.path),
                         "books": corpus_store.books,
                     },
                 )
@@ -513,7 +551,7 @@ def make_handler(corpus_store: CorpusStore, appendix_store: AppendixStorage) -> 
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "file_path": str(appendix_store.path),
+                        "file_path": _display_path(appendix_store.path),
                         "total": len(records),
                         "records": records,
                     },
@@ -553,7 +591,7 @@ def make_handler(corpus_store: CorpusStore, appendix_store: AppendixStorage) -> 
                     "status": status,
                     "record": saved,
                     "total": total,
-                    "file_path": str(appendix_store.path),
+                    "file_path": _display_path(appendix_store.path),
                 },
             )
 
@@ -584,16 +622,62 @@ def create_server(
     corpus_store = CorpusStore(articles_path=articles_path)
     appendix_store = AppendixStorage(path=appendix_path)
     handler_cls = make_handler(corpus_store, appendix_store)
-    return ThreadingHTTPServer((host, port), handler_cls)
+    return ReusableThreadingHTTPServer((host, port), handler_cls)
 
 
-def main() -> None:
-    host = os.getenv("GT_STUDIO_HOST", "127.0.0.1")
-    port = int(os.getenv("GT_STUDIO_PORT", "8088"))
-    server = create_server(host=host, port=port)
-    print(f"LegalRAG Ground Truth Studio running at http://{host}:{port}")
-    print(f"Articles corpus : {ARTICLES_PATH}")
-    print(f"Output file     : {APPENDIX_PATH}")
+def _bind_server_with_fallback(
+    host: str,
+    preferred_port: int,
+    articles_path: Path,
+    appendix_path: Path,
+    max_attempts: int = 10,
+) -> ThreadingHTTPServer:
+    last_err: OSError | None = None
+    for offset in range(max_attempts):
+        port = preferred_port + offset if preferred_port > 0 else 0
+        try:
+            return create_server(
+                host=host,
+                port=port,
+                articles_path=articles_path,
+                appendix_path=appendix_path,
+            )
+        except OSError as exc:
+            last_err = exc
+            if preferred_port == 0:
+                raise
+    raise OSError(f"Could not bind any port starting at {preferred_port}: {last_err}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    _configure_stdio_utf8()
+
+    parser = argparse.ArgumentParser(description="LegalRAG Ground Truth Studio (cross-OS web server)")
+    parser.add_argument("--host", default=os.getenv("GT_STUDIO_HOST", "127.0.0.1"), help="Host to bind (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=int(os.getenv("GT_STUDIO_PORT", "8088")), help="Port to bind (default: 8088)")
+    parser.add_argument("--articles", type=Path, default=ARTICLES_PATH, help="Path to articles.jsonl")
+    parser.add_argument("--appendix", type=Path, default=APPENDIX_PATH, help="Path to output appendix.json")
+    parser.add_argument("--open", dest="open_browser", action="store_true", help="Open the UI in the default browser on startup")
+    args = parser.parse_args(argv)
+
+    server = _bind_server_with_fallback(
+        host=args.host,
+        preferred_port=args.port,
+        articles_path=args.articles,
+        appendix_path=args.appendix,
+    )
+    actual_port = server.server_address[1]
+    browse_host = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
+    url = f"http://{browse_host}:{actual_port}"
+
+    print(f"LegalRAG Ground Truth Studio running at {url}")
+    print(f"Articles corpus : {args.articles}")
+    print(f"Output file     : {args.appendix}")
+    print("Press Ctrl+C to stop.")
+
+    if args.open_browser:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:

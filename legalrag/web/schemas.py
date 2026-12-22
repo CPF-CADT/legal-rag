@@ -12,7 +12,7 @@ class SearchFilters(BaseModel):
 
 
 class QueryRequest(BaseModel):
-    query: str = Field(..., max_length=4000, description="A legal question in Khmer")
+    query: str = Field(..., description="A legal question in Khmer")
     top_k: int = Field(5, ge=1, le=20)
     filters: SearchFilters | None = None
 

@@ -21,7 +21,6 @@ class Settings:
     neighbor_count: int = 1
     api_key: str = ""
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
-    max_query_length: int = 4000
     rate_limit_per_minute: int = 0
     filter_cache_ttl_seconds: int = 3600
 
@@ -47,7 +46,6 @@ class Settings:
                 ).split(",")
                 if origin.strip()
             ),
-            max_query_length=int(os.getenv("LEGALRAG_MAX_QUERY_LENGTH", "4000")),
             rate_limit_per_minute=int(os.getenv("LEGALRAG_RATE_LIMIT_PER_MINUTE", "0")),
             filter_cache_ttl_seconds=int(os.getenv("LEGALRAG_FILTER_CACHE_TTL_SECONDS", "3600")),
         )

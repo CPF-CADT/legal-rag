@@ -6,6 +6,7 @@ import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from collections import defaultdict, deque
+from functools import cache
 import time
 import threading
 from uuid import uuid4
@@ -28,6 +29,14 @@ from legalrag.web.contracts import AnswerPort, LLMUnavailableError, RetrievalUna
 
 logger = logging.getLogger(__name__)
 timing_logger = logging.getLogger("uvicorn.error")
+MAX_QUERY_TOKENS = 1024
+
+
+@cache
+def _query_tokenizer():
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained("BAAI/bge-m3")
 
 
 @dataclass
@@ -68,6 +77,18 @@ def _error_response(request: Request, code: str, message: str, status_code: int)
     )
 
 
+def _query_limit_error(request: Request, query: str) -> JSONResponse | None:
+    # One extra token is enough to detect overflow without changing the query.
+    tokens = _query_tokenizer().encode(
+        query, add_special_tokens=False, truncation=True, max_length=MAX_QUERY_TOKENS + 1,
+    )
+    if len(tokens) > MAX_QUERY_TOKENS:
+        return _error_response(
+            request, "QUERY_TOO_LONG", f"Query must be {MAX_QUERY_TOKENS:,} tokens or fewer.", 422,
+        )
+    return None
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -96,6 +117,7 @@ def create_app(
     )
     ui_dir = Path(__file__).resolve().parent
     templates = Jinja2Templates(directory=str(ui_dir / "templates"))
+    templates.env.globals["query_token_limit"] = f"{MAX_QUERY_TOKENS:,}"
     app.mount("/static", StaticFiles(directory=str(ui_dir / "static")), name="static")
     app.add_middleware(
         CORSMiddleware,
@@ -160,8 +182,8 @@ def create_app(
     @app.post("/api/search", response_model=SearchResponse, tags=["legal"])
     def search(payload: QueryRequest, request: Request) -> SearchResponse | JSONResponse:
         runtime: AppState = request.app.state.runtime
-        if len(payload.query) > runtime.settings.max_query_length:
-            return _error_response(request, "VALIDATION_ERROR", "query is too long", 422)
+        if (error := _query_limit_error(request, payload.query)) is not None:
+            return error
         if runtime.retriever is None:
             return _error_response(request, "RETRIEVAL_UNAVAILABLE", "retrieval is unavailable", 503)
         started = time.perf_counter()
@@ -204,8 +226,8 @@ def create_app(
     @app.post("/api/summarize", response_model=SummarizeResponse, tags=["legal"])
     def summarize(payload: QueryRequest, request: Request) -> SummarizeResponse | JSONResponse:
         runtime: AppState = request.app.state.runtime
-        if len(payload.query) > runtime.settings.max_query_length:
-            return _error_response(request, "VALIDATION_ERROR", "query is too long", 422)
+        if (error := _query_limit_error(request, payload.query)) is not None:
+            return error
         if runtime.answer_service is None:
             return _error_response(request, "LLM_UNAVAILABLE", "summary generation is unavailable", 502)
         try:

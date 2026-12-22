@@ -68,6 +68,23 @@ class DenseIndexTests(unittest.TestCase):
             build_index(self.config, self.vectors * 2, self.metadata.read_bytes(), {})
         self.assertEqual(LocalDenseIndex(self.config).article_ids, {"a", "b"})
 
+    def test_successful_rebuild_retires_previous_snapshot(self):
+        previous = json.loads(self.config.faiss_manifest_path.read_text(encoding="utf-8"))
+        previous_dir = self.config.faiss_path / previous["build_id"]
+        loaded_index = LocalDenseIndex(self.config)
+        history = self.config.faiss_path / ("a" * 32)
+        history.mkdir()
+
+        snapshot = build_index(self.config, self.vectors[:2], b"".join(
+            json.dumps(chunk).encode() + b"\n" for chunk in self.chunks[:2]
+        ), {})
+
+        self.assertFalse(previous_dir.exists())
+        self.assertTrue((self.config.faiss_path / snapshot["build_id"]).is_dir())
+        self.assertTrue(history.is_dir())
+        self.assertEqual(LocalDenseIndex(self.config).article_ids, {"a"})
+        self.assertEqual(loaded_index.article_ids, {"a", "b"})
+
     def test_rejects_non_hnsw_manifest(self):
         manifest = json.loads(self.config.faiss_manifest_path.read_text(encoding="utf-8"))
         manifest["index_type"] = "IndexFlatIP"

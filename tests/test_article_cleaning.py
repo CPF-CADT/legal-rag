@@ -7,9 +7,14 @@ from types import ModuleType
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "data-pipeline" / "data-preprocess" / "01_text_preprocessing.ipynb"
 ca = ModuleType("clean_articles")
+parser = ModuleType("article_parser")
+parser.Path = Path
 for cell in json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]:
-    if "cleaning-rules" in cell["metadata"].get("tags", []):
+    tags = cell["metadata"].get("tags", [])
+    if "cleaning-rules" in tags:
         exec(compile("".join(cell["source"]), str(NOTEBOOK), "exec"), vars(ca))
+    if "article-parser" in tags:
+        exec(compile("".join(cell["source"]), str(NOTEBOOK), "exec"), vars(parser))
 CLEAN_PATH = ROOT / "data/articles.clean.jsonl"
 
 
@@ -19,6 +24,19 @@ def rec(i, number, text="x" * 50, doc="d"):
 
 
 class CleaningRules(unittest.TestCase):
+    def test_subsection_reference_stays_in_its_source_article(self):
+        for marker in ("[START_ARTICLE:216]\n", ""):
+            with self.subTest(marker=marker):
+                _, articles, _ = parser.parse_document(
+                    f"{marker}មាត្រា ២១៦\n"
+                    "មាត្រា ២១០ (៥) មានចែង។\n"
+                    "(១) ខ្លឹមសារ។\n"
+                    "មាត្រា ២១៧\nខ្លឹមសារ។"
+                )
+                self.assertEqual([article["article_number"] for article in articles], [216, 217])
+                self.assertIn("មាត្រា ២១០ (៥)", articles[0]["text"])
+                self.assertIn("(១)", articles[0]["text"])
+
     def test_khmer_digits_and_number_words(self):
         self.assertEqual(ca.to_int("១២៣"), 123)
         self.assertEqual(ca.to_int("ពីរ"), 2)

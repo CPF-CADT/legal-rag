@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import logging
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -14,6 +17,7 @@ from uuid import uuid4
 import numpy as np
 
 from ..config import RetrievalConfig
+from ..index_lock import index_lock
 from .index import (
     INDEX_FILE,
     METADATA_FILE,
@@ -25,6 +29,18 @@ from .index import (
 HNSW_M = 32
 HNSW_EF_CONSTRUCTION = 200
 HNSW_EF_SEARCH = 128
+logger = logging.getLogger(__name__)
+
+
+def published_build_id(manifest_path: Path) -> str | None:
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    build_id = manifest.get("build_id") if isinstance(manifest, dict) else None
+    if isinstance(build_id, str) and re.fullmatch(r"[0-9a-f]{32}", build_id):
+        return build_id
+    return None
 
 
 def build_index(
@@ -77,20 +93,33 @@ def build_index(
         pending_manifest.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        os.replace(pending_manifest, config.faiss_manifest_path)
+        with index_lock(config.faiss_path, exclusive=True):
+            previous_build_id = published_build_id(config.faiss_manifest_path)
+            os.replace(pending_manifest, config.faiss_manifest_path)
     except Exception:
         pending_manifest.unlink(missing_ok=True)
         shutil.rmtree(build_dir)
         raise
+    if previous_build_id and previous_build_id != build_id:
+        previous_dir = config.faiss_path / previous_build_id
+        try:
+            shutil.rmtree(previous_dir)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            logger.warning("Could not remove previous FAISS snapshot %s: %s", previous_dir, error)
     return manifest
 
 
 def main() -> None:
     """Read cleaning settings on stdin and saved vectors/metadata from disk."""
     config = RetrievalConfig(Path.cwd())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", type=Path, default=config.output_dir)
+    args = parser.parse_args()
     search_cleaning = json.load(sys.stdin)
-    vectors = np.load(config.output_dir / "vectors.npy", mmap_mode="r")
-    metadata = (config.output_dir / "chunk_metadata.jsonl").read_bytes()
+    vectors = np.load(args.input_dir / "vectors.npy", mmap_mode="r")
+    metadata = (args.input_dir / METADATA_FILE).read_bytes()
     manifest = build_index(config, vectors, metadata, search_cleaning)
     print(json.dumps(manifest, ensure_ascii=False))
 

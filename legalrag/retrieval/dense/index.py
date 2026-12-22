@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from ..config import RetrievalConfig
+from ..index_lock import index_lock
 from .text_preprocessing import clean_search_text, normalize_text
 
 INDEX_FILE = "index.faiss"
@@ -36,13 +37,17 @@ class LocalDenseIndex:
     """Resolve FAISS row positions back to chunk records and legal articles."""
 
     def __init__(self, config: RetrievalConfig) -> None:
-        import faiss
-
         if not config.faiss_manifest_path.is_file():
             raise FileNotFoundError(
                 f"Dense index not found: {config.faiss_manifest_path}. "
                 "Run data-pipeline/dense_retrieval/dense_text_embedding.ipynb first."
             )
+        with index_lock(config.faiss_path):
+            self._load_snapshot(config)
+
+    def _load_snapshot(self, config: RetrievalConfig) -> None:
+        import faiss
+
         manifest = json.loads(config.faiss_manifest_path.read_text(encoding="utf-8"))
         if manifest.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("Unsupported FAISS index version. Rebuild the dense index.")

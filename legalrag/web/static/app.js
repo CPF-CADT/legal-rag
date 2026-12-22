@@ -36,9 +36,15 @@
   };
   async function post(path, body) {
     const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      const error = new Error(data?.error?.message || `HTTP ${response.status}`);
+      error.code = data?.error?.code;
+      throw error;
+    }
     return response.json();
   }
+  const queryLimitMessage = (form) => `សំណួរវែងពេក។ សូមកាត់ឱ្យនៅត្រឹម ${form.dataset.queryTokenLimit} ថូខិន ឬតិចជាងនេះ។`;
 
   function initSearch() {
     const form = $('#search-form'), query = $('#query'), status = $('#search-status'), list = $('#results-list');
@@ -61,11 +67,6 @@
       $('#search-button').disabled = true;
       const q = query.value.trim();
       const filters = { title: $('#title').value.trim() || null, chapter_number: $('#chapter').value.trim() || null, article_number: $('#article').value.trim() || null };
-      const url = new URL(location.href);
-      for (const [key, value] of Object.entries({ q, title: filters.title, chapter: filters.chapter_number, article: filters.article_number })) {
-        if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
-      }
-      history.replaceState(null, '', url);
       $('#results-title').textContent = q;
       status.hidden = false;
       status.textContent = 'កំពុងស្វែងរក…';
@@ -73,11 +74,20 @@
       $('#result-count').textContent = '';
       try {
         const data = await post('/web/search', { query: q, top_k: 20, filters });
+        const url = new URL(location.href);
+        for (const [key, value] of Object.entries({ q, title: filters.title, chapter: filters.chapter_number, article: filters.article_number })) {
+          if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+        }
+        history.replaceState(null, '', url);
         status.hidden = data.items.length > 0;
         if (!data.items.length) status.textContent = 'រកមិនឃើញលទ្ធផល។ សូមសាកល្បងពាក្យគន្លឹះ ឬតម្រងផ្សេងទៀត។';
         $('#result-count').textContent = `${data.count} លទ្ធផល (ច្រើនបំផុត ២០)`;
         data.items.forEach((item) => list.append(sourceCard(item, true)));
-      } catch { status.hidden = false; status.textContent = 'មិនអាចស្វែងរកបានទេ។ សូមព្យាយាមម្តងទៀត។'; }
+      } catch (error) {
+        status.hidden = false;
+        status.textContent = error.code === 'QUERY_TOO_LONG'
+          ? queryLimitMessage(form) : 'មិនអាចស្វែងរកបានទេ។ សូមព្យាយាមម្តងទៀត។';
+      }
       finally { loading = false; $('#search-button').disabled = false; }
     }
     form.addEventListener('submit', (event) => { event.preventDefault(); void run(); });
@@ -130,12 +140,13 @@
       });
       scroll();
     }
-    async function send(question, retry = false) {
+    async function send(question, message = null) {
       if (loading || !question.trim()) return;
       question = question.trim();
       const session = current(), sessionId = session.id;
-      if (!retry) {
-        session.messages.push({ id: crypto.randomUUID(), role: 'user', content: question, createdAt: Date.now() });
+      if (!message) {
+        message = { id: crypto.randomUUID(), role: 'user', content: question, createdAt: Date.now() };
+        session.messages.push(message);
         if (session.messages.length === 1) session.title = question.slice(0, 36) + (question.length > 36 ? '…' : '');
         session.updatedAt = Date.now(); save(); input.value = ''; render();
       }
@@ -149,10 +160,22 @@
           target.updatedAt = Date.now(); save();
         }
         status.replaceChildren(); render();
-      } catch {
+      } catch (error) {
+        if (error.code === 'QUERY_TOO_LONG') {
+          if (session.messages.includes(message)) {
+            session.messages = session.messages.filter((entry) => entry !== message);
+            if (!session.messages.length) session.title = 'កិច្ចសន្ទនាថ្មី';
+            save(); render();
+          }
+          if (activeId === sessionId) {
+            if (!input.value) input.value = question;
+            status.replaceChildren(node('p', 'error', queryLimitMessage(form)));
+          }
+          return;
+        }
         status.replaceChildren(node('p', 'error', 'ការតភ្ជាប់ទៅកាន់ម៉ាស៊ីនបម្រើបរាជ័យ។'));
         const retryButton = node('button', 'secondary-button', 'ព្យាយាមម្តងទៀត'); retryButton.type = 'button';
-        retryButton.addEventListener('click', () => void send(question, true)); status.append(retryButton);
+        retryButton.addEventListener('click', () => void send(question, message)); status.append(retryButton);
       } finally { loading = false; $('#send-chat').disabled = false; scroll(); }
     }
     form.addEventListener('submit', (event) => { event.preventDefault(); void send(input.value); });

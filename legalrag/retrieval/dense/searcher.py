@@ -126,15 +126,16 @@ class DenseRetriever(ArticleRetriever):
         rerank_predict_ms = 0.0
         if on_candidates is not None:
             on_candidates([article_id for article_id, _ in ranked[:rerank_article_count]])
-        if self._reranker is not None and ranked:
+        tokenizer = self._reranker.tokenizer if self._reranker is not None and ranked else None
+        cleaned_query = normalize_text(query) if tokenizer is not None else ""
+        passage_budget = 0
+        if tokenizer is not None:
+            query_length = len(tokenizer.encode(cleaned_query, add_special_tokens=False, verbose=False))
+            passage_budget = self.config.reranker_max_length - query_length - tokenizer.num_special_tokens_to_add(pair=True)
+        # Keep dense results when the query leaves too little room for article text.
+        if self._reranker is not None and tokenizer is not None and passage_budget >= 2:
             ranked = ranked[:rerank_article_count]
             pairs, article_ids = [], []
-            tokenizer = self._reranker.tokenizer
-            cleaned_query = normalize_text(query)
-            query_length = len(tokenizer.encode(cleaned_query, add_special_tokens=False))
-            passage_budget = self.config.reranker_max_length - query_length - tokenizer.num_special_tokens_to_add(pair=True)
-            if passage_budget < 2:
-                raise ValueError("Query leaves insufficient space for article reranking")
             for article_id, grouped in ranked:
                 article = (self._articles or {})[article_id]
                 text = f"{article.get('title', '')} | {article.get('article_number', '')}\n{article.get('text', '')}"

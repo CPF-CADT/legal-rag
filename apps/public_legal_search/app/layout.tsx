@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
+import Script from "next/script";
 import "@fontsource/noto-sans-khmer/khmer-400.css";
 import "@fontsource/noto-sans-khmer/khmer-700.css";
 import { khmerNumber } from "@/components/library";
 import { librarySummary } from "@/server/library";
 import "./globals.css";
+
+const GA_MEASUREMENT_ID = "G-M4G161DKZ3";
 
 export const metadata = {
   title: { default: "បណ្ណាល័យសៀវភៅច្បាប់", template: "%s | បណ្ណាល័យសៀវភៅច្បាប់" },
@@ -27,6 +30,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <main className="container">
           {children}
         </main>
+        <Script
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
+          strategy="afterInteractive"
+        />
+        <Script id="google-analytics" strategy="afterInteractive">
+          {`
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+            gtag('config', '${GA_MEASUREMENT_ID}');
+          `}
+        </Script>
       </body>
     </html>
   );

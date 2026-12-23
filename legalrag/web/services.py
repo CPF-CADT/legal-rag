@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import closing
 from typing import Any
 
 from .config import Settings
-from legalrag.web.contracts import AnswerPort, RetrieverPort
+from legalrag.web.contracts import AnswerPort, RetrieverPort, SummaryResult
 from .schemas import MatchedChunk, SearchFilters, SearchItem, SearchResponse, SummarizeResponse
 
 
@@ -73,7 +75,19 @@ class SummarizeService:
         self.answer_service = answer_service
 
     def summarize(self, query: str, top_k: int) -> SummarizeResponse:
-        result = self.answer_service.answer(query, top_k=top_k)
+        return self._response(query, self.answer_service.answer(query, top_k=top_k))
+
+    def stream(self, query: str, top_k: int) -> Iterator[str | SummarizeResponse]:
+        stream_answer = getattr(self.answer_service, "stream_answer", None)
+        if stream_answer is None:
+            yield self.summarize(query, top_k)
+            return
+        with closing(stream_answer(query, top_k=top_k)) as events:
+            for event in events:
+                yield event if isinstance(event, str) else self._response(query, event)
+
+    @staticmethod
+    def _response(query: str, result: SummaryResult) -> SummarizeResponse:
         sources = [to_search_item(source) for source in result.sources]
         return SummarizeResponse(
             query=query,

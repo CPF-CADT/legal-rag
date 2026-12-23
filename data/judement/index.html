@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="km">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ផ្ទៀងផ្ទាត់លទ្ធផលស្វែងរក · LegalRAG</title>
+  <style>
+    body { max-width: 90rem; margin: 1.5rem auto; padding: 0 1rem; color: #0f172a; font: 1rem/1.6 system-ui, sans-serif; }
+    h1 { font-size: 1.45rem; }
+    input, button { font: inherit; }
+    input[type="search"] { box-sizing: border-box; display: block; width: 100%; max-width: 34rem; padding: .4rem .65rem; }
+    button { padding: .3rem .65rem; background: #eff6ff; color: #1e3a8a; border: 1px solid #93c5fd; border-radius: .4rem; cursor: pointer; }
+    .meta { color: #475569; font-size: .85rem; }
+    .table-scroll { max-height: 74vh; overflow: auto; border: 1px solid #cbd5e1; border-radius: .6rem; }
+    table { width: 100%; min-width: 49rem; border-spacing: 0; table-layout: fixed; font-size: .9rem; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    thead th { position: sticky; z-index: 1; top: 0; background: #eef2f7; border-bottom-color: #cbd5e1; }
+    tbody tr:nth-of-type(even) { background: #f8fafc; }
+    .id-column { width: 10.5rem; }
+    .article-column { width: 34%; }
+    .action-column { width: 9.5rem; }
+    .question { font-weight: 500; white-space: pre-wrap; }
+    .articles { display: flex; flex-wrap: wrap; gap: .25rem .35rem; list-style: none; margin: 0; padding: 0; }
+    .articles li { display: inline-flex; align-items: baseline; gap: .4rem; min-width: 0; max-width: 100%; padding: .1rem .4rem; border: 1px solid #dbe4ef; border-radius: .35rem; background: #f1f5f9; }
+    .relevance { color: #475569; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    .actions { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; font-size: .8rem; }
+    .copy-status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="page-title">ផ្ទៀងផ្ទាត់លទ្ធផលស្វែងរក</h1>
+    <label id="file-picker" hidden>
+      ជ្រើសរើសឯកសារ <code>judgements.jsonl</code>
+      <input id="file" type="file" accept=".jsonl,.json">
+    </label>
+    <label for="filter">ត្រងតាមសំណួរ ឬលេខសម្គាល់</label>
+    <input id="filter" type="search">
+    <p id="status" class="meta" role="status"></p>
+    <div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th class="id-column" scope="col">Query ID</th>
+            <th scope="col">សំណួរ</th>
+            <th class="article-column" scope="col">មាត្រាដែលរំពឹងទុក និងពិន្ទុ</th>
+            <th class="action-column" scope="col">សកម្មភាព</th>
+          </tr>
+        </thead>
+        <tbody id="questions"></tbody>
+      </table>
+    </div>
+  </main>
+  <template id="question-row">
+    <tr>
+      <td><code class="query-id"></code></td>
+      <th class="question" scope="row"></th>
+      <td><ul class="articles"></ul></td>
+      <td>
+        <div class="actions">
+          <button type="button">ចម្លងសំណួរ</button>
+          <span class="meta copy-status" role="status"></span>
+        </div>
+      </td>
+    </tr>
+  </template>
+  <script>
+    const status = document.querySelector('#status');
+    const filter = document.querySelector('#filter');
+    const questions = document.querySelector('#questions');
+    const template = document.querySelector('#question-row');
+    const served = location.protocol === 'http:' || location.protocol === 'https:';
+    const file = document.querySelector('#file');
+    let entries = [];
+
+    function updateFilter() {
+      const term = filter.value.trim().toLowerCase();
+      let shown = 0;
+      for (const { row, searchable } of entries) {
+        row.hidden = !searchable.includes(term);
+        if (!row.hidden) shown++;
+      }
+      status.textContent = `${shown} / ${entries.length} សំណួរ`;
+    }
+
+    function showJudgements(text) {
+      const raw = text.trim();
+      const rows = raw.startsWith('[')
+        ? JSON.parse(raw)
+        : raw.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+      entries = rows.map((judgement) => {
+        const row = template.content.firstElementChild.cloneNode(true);
+        const question = row.querySelector('.question');
+        question.textContent = judgement.query;
+        row.querySelector('.query-id').textContent = judgement.query_id;
+        const articles = row.querySelector('.articles');
+        for (const { article_id, relevance } of judgement.judgments) {
+          const item = document.createElement('li');
+          const id = document.createElement('code');
+          const score = document.createElement('span');
+          id.textContent = article_id;
+          score.className = 'relevance';
+          score.title = 'ពិន្ទុពាក់ព័ន្ធ';
+          score.textContent = relevance;
+          item.append(id, score);
+          articles.append(item);
+        }
+        row.querySelector('button').addEventListener('click', async () => {
+          const copyStatus = row.querySelector('.copy-status');
+          try {
+            await navigator.clipboard.writeText(judgement.query);
+            copyStatus.textContent = 'បានចម្លងសំណួរ។';
+          } catch {
+            window.getSelection().selectAllChildren(question);
+            copyStatus.textContent = 'ចុច ⌘C ឬ Ctrl+C ដើម្បីចម្លង។';
+          }
+        });
+        const searchable = [judgement.query_id, judgement.query, ...judgement.judgments.map((article) => article.article_id)];
+        return { row, searchable: searchable.join('\n').toLowerCase() };
+      });
+      questions.replaceChildren(...entries.map(({ row }) => row));
+      updateFilter();
+    }
+
+    function showFilePicker() {
+      document.querySelector('#file-picker').hidden = false;
+      status.textContent = 'សូមជ្រើសរើសឯកសារ judgements.jsonl ដើម្បីបង្ហាញសំណួរ។';
+    }
+
+    filter.addEventListener('input', updateFilter);
+    file.addEventListener('change', async () => {
+      if (!file.files.length) return;
+      try {
+        showJudgements(await file.files[0].text());
+      } catch {
+        status.textContent = 'មិនអាចអានឯកសារដែលបានជ្រើសរើស។';
+      }
+    });
+    if (served) {
+      status.textContent = 'កំពុងអានឯកសារ…';
+      fetch('/data/judgements.jsonl')
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.text();
+        })
+        .then(showJudgements)
+        .catch(showFilePicker);
+    } else {
+      showFilePicker();
+    }
+  </script>
+</body>
+</html>

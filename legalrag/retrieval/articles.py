@@ -35,7 +35,7 @@ def load_articles(config: RetrievalConfig) -> dict[str, dict[str, Any]]:
                 for item in items or []:
                     flattened.append({
                         "article_id": item["article_id"],
-                        "document_id": str(book.get("book_id", book.get("document_id", ""))),
+                        "document_id": str(book.get("document_id", book.get("book_id", ""))),
                         "article_number": item.get("number", item.get("article_number", "")),
                         "title": book.get("title", ""),
                         "domain": book.get("domain", book.get("category", "")),

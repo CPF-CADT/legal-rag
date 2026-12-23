@@ -3,16 +3,11 @@
 {% block page %}chat{% endblock %}
 {% block content %}
 <div class="chat-shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="sidebar-head"><a class="brand" href="/">⚖ <span>ជំនួយការច្បាប់</span></a><button type="button" class="icon-button" id="close-sidebar" aria-label="បិទម៉ឺនុយ">✕</button></div>
-    <button type="button" class="side-action" id="new-chat">＋ កិច្ចសន្ទនាថ្មី</button>
-    <nav class="sessions" id="sessions" aria-label="កិច្ចសន្ទនា"></nav>
-    <div class="sidebar-bottom"><a class="side-action" href="/search">⌕ ស្វែងរកមាត្រាច្បាប់</a></div>
-  </aside>
+  {% include "sidebar.html" %}
   <div class="chat-main">
     <header class="chat-header"><button type="button" class="icon-button" id="toggle-sidebar" aria-label="បើកម៉ឺនុយ">☰</button><strong>ធីតា</strong><button type="button" class="text-button" id="clear-chat">សម្អាតការសន្ទនា</button></header>
     <main class="chat-scroll" id="chat-scroll">
-      <div class="chat-content"><div id="chat-empty" class="chat-empty"><div class="avatar large">⚖</div><h1>តើខ្ញុំអាចជួយអ្នកបានយ៉ាងដូចម្តេច?</h1><p>សួរសំណួរអំពីច្បាប់កម្ពុជា និងពិនិត្យប្រភពយោងដើម។</p></div><div id="messages" aria-live="polite"></div><div id="chat-status" role="status"></div></div>
+      <div class="chat-content"><div id="chat-empty" class="chat-empty"><div class="avatar large">⚖</div><h1>តើខ្ញុំអាចជួយអ្នកបានយ៉ាងដូចម្តេច?</h1><p>សួរសំណួរអំពីច្បាប់កម្ពុជា និងពិនិត្យប្រភពយោងដើម។</p></div><div id="messages" aria-live="polite"></div><div id="chat-status" role="status"></div><div id="chat-preview" hidden></div></div>
     </main>
     <form class="composer" id="chat-form" data-query-token-limit="{{ query_token_limit }}"><div class="composer-box"><textarea id="question" rows="2" placeholder="សួរសំណួររបស់អ្នកអំពីច្បាប់កម្ពុជា…" aria-label="សួរសំណួររបស់អ្នក" required></textarea><div class="composer-actions"><span>សំណួរអាចមានរហូតដល់ {{ query_token_limit }} ថូខិន។</span><button type="submit" class="send-button" id="send-chat" aria-label="ផ្ញើសំណួរ">↑</button></div></div><p class="disclaimer">ធីតាអាចមានការខុសឆ្គង។ សូមផ្ទៀងផ្ទាត់ជាមួយឯកសារផ្លូវការជានិច្ច។</p></form>
   </div>

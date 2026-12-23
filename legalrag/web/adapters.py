@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 import threading
 from typing import Any
 
@@ -53,15 +55,19 @@ class AnswerServiceAdapter:
         self._lock = threading.Lock()
 
     def answer(self, question: str, *, top_k: int) -> SummaryResult:
+        with self._answer_request():
+            return self._to_summary(self.service.answer(question, top_k=top_k))
+
+    def stream_answer(self, question: str, *, top_k: int) -> Iterator[str | SummaryResult]:
+        with self._answer_request(), closing(self.service.stream_answer(question, top_k=top_k)) as events:
+            for event in events:
+                yield event if isinstance(event, str) else self._to_summary(event)
+
+    @contextmanager
+    def _answer_request(self) -> Iterator[None]:
         try:
             with self._lock:
-                result = self.service.answer(question, top_k=top_k)
-            sources = [self._with_article_text(source) for source in result.sources]
-            return SummaryResult(
-                answer=result.answer if result.has_sufficient_evidence else None,
-                sources=sources if result.has_sufficient_evidence else [],
-                has_sufficient_evidence=result.has_sufficient_evidence,
-            )
+                yield
         except Exception as exc:
             try:
                 from legalrag.answers.service import AnswerGenerationError
@@ -70,6 +76,14 @@ class AnswerServiceAdapter:
             if AnswerGenerationError and isinstance(exc, AnswerGenerationError):
                 raise LLMUnavailableError("summary generation failed") from exc
             raise RetrievalUnavailableError("retrieval failed during summarization") from exc
+
+    def _to_summary(self, result: Any) -> SummaryResult:
+        sources = [self._with_article_text(source) for source in result.sources]
+        return SummaryResult(
+            answer=result.answer if result.has_sufficient_evidence else None,
+            sources=sources if result.has_sufficient_evidence else [],
+            has_sufficient_evidence=result.has_sufficient_evidence,
+        )
 
     def _with_article_text(self, result: dict[str, Any]) -> dict[str, Any]:
         return {

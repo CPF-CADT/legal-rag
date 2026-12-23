@@ -1,0 +1,16 @@
+/*
+!/app/
+!/components/
+!/scripts/
+!/server/
+/server/*
+!/server/data/
+/server/data/*
+!/server/data/articles.jsonl
+!/server/data/bm25-index.json
+!/server/*.ts
+!/server/stopwords_km.txt
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/next.config.ts

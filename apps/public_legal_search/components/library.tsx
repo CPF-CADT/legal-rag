@@ -7,7 +7,7 @@ import type { listBooks, summarizeArticle } from "@/server/library";
 export type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 type PageNumber = { current: number; totalPages: number };
 
-export const bookPageSize = 6;
+export const bookPageSize = 12;
 export const maxBookPageSize = 120;
 export const articlePageSize = 3;
 const digits = "០១២៣៤៥៦៧៨៩";

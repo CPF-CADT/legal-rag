@@ -22,7 +22,7 @@ export const metadata = {
     url: SITE_URL,
   },
   verification: {
-    google: "C26oR4WfHESO5eEMI7-nS6MCypKvIeij83Kj2zJ9pBs",
+    google: "6_rLIXGLYoCTHyACZpchBD7-nvLvWfQp6pkQbF2RNbU",
   },
 };
 

@@ -11,7 +11,7 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  const { bookCount, articleCount, isSample } = librarySummary();
+  const { bookCount, articleCount } = librarySummary();
   return (
     <html lang="km">
       <body>
@@ -25,7 +25,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className="container">
-          {isSample && <p className="sample-notice"><strong>បណ្ណាល័យសាកល្បង</strong><span>អត្ថបទគំរូទាំងនេះត្រូវបានបង្កើតសម្រាប់សាកល្បងការស្វែងរក និងការអាន។</span></p>}
           {children}
         </main>
       </body>

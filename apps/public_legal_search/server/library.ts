@@ -38,8 +38,8 @@ function getLibrary() {
 }
 
 export function librarySummary() {
-  const { books, articles, mode } = getLibrary();
-  return { bookCount: books.size, articleCount: articles.size, isSample: mode === "sample" };
+  const { books, articles } = getLibrary();
+  return { bookCount: books.size, articleCount: articles.size };
 }
 
 export function listBooks(query = "") {

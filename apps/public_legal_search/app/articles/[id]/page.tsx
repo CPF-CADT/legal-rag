@@ -1,6 +1,22 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BookMetadata, LibrarySearch, khmerDigits } from "@/components/library";
 import { getArticle } from "@/server/library";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const result = getArticle(id);
+  if (!result) return {};
+  const { article, book } = result;
+  const title = `មាត្រា ${khmerDigits(article.number)} · ${book.title}`;
+  const description = article.text.replace(/\s+/gu, " ").trim().slice(0, 160);
+  return {
+    title,
+    description,
+    alternates: { canonical: `/articles/${encodeURIComponent(id)}` },
+    openGraph: { title, description },
+  };
+}
 
 export default async function Article({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

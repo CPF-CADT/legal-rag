@@ -2,7 +2,10 @@ import { ArticleSearchResults } from "@/components/article-search-results";
 import { BookList, EmptyState, LibrarySearch, Pagination, khmerNumber, pageOf, readParam, type SearchParams } from "@/components/library";
 import { listBooks, searchArticles, summarizeArticle } from "@/server/library";
 
-export const metadata = { title: "ស្វែងរកក្នុងបណ្ណាល័យ" };
+export const metadata = {
+  title: "ស្វែងរកក្នុងបណ្ណាល័យ",
+  robots: { index: false, follow: true },
+};
 
 export default async function Search({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;

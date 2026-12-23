@@ -7,10 +7,23 @@ import { librarySummary } from "@/server/library";
 import "./globals.css";
 
 const GA_MEASUREMENT_ID = "G-M4G161DKZ3";
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://khmer-legal.netlify.app";
 
 export const metadata = {
+  metadataBase: new URL(SITE_URL),
   title: { default: "បណ្ណាល័យសៀវភៅច្បាប់", template: "%s | បណ្ណាល័យសៀវភៅច្បាប់" },
   description: "ស្វែងរក និងអានមាត្រានៃច្បាប់កម្ពុជា។",
+  openGraph: {
+    type: "website",
+    locale: "km_KH",
+    siteName: "បណ្ណាល័យសៀវភៅច្បាប់",
+    title: "បណ្ណាល័យសៀវភៅច្បាប់",
+    description: "ស្វែងរក និងអានមាត្រានៃច្បាប់កម្ពុជា។",
+    url: SITE_URL,
+  },
+  verification: {
+    google: "C26oR4WfHESO5eEMI7-nS6MCypKvIeij83Kj2zJ9pBs",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

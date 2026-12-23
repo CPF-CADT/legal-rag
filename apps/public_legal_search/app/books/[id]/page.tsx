@@ -1,8 +1,23 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArticleList, BookMetadata, EmptyState, LibrarySearch, Pagination, khmerNumber, pageOf, readParam, type SearchParams } from "@/components/library";
 import { getBook } from "@/server/library";
 
 const articlesPerPage = 20;
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const entry = getBook(id);
+  if (!entry) return {};
+  const { book, entries } = entry;
+  const description = `${book.title}${book.category ? ` · ${book.category}` : ""} · ${khmerNumber(entries.length)} មាត្រា`;
+  return {
+    title: book.title,
+    description,
+    alternates: { canonical: `/books/${encodeURIComponent(id)}` },
+    openGraph: { title: book.title, description },
+  };
+}
 
 export default async function Book({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id } = await params;

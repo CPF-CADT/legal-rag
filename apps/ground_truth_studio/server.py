@@ -60,7 +60,7 @@ def _article_rows(record: dict[str, Any]):
         return
 
     book_id = record.get("book_id")
-    if not book_id:
+    if book_id is None:
         return
     book = {k: v for k, v in record.items() if k not in ("chapters", "articles")}
 
@@ -68,7 +68,7 @@ def _article_rows(record: dict[str, Any]):
              section: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
             **book,
-            "document_id": str(book_id),
+            "document_id": str(record.get("document_id", book_id)),
             "article_id": article.get("article_id"),
             "article_number": article.get("number"),
             "chapter_number": chapter.get("number") if chapter else None,

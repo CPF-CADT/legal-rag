@@ -102,21 +102,22 @@ def select_and_reconcile_ocr(
     return selected_paths, counts
 
 
-def load_core_articles(project_root: Path) -> list[dict[str, Any]]:
-    source = project_root / "data" / "legal_codes" / "source" / "articles_chapter.json"
+def load_core_articles(project_root: Path, *, source: Path | None = None) -> list[dict[str, Any]]:
+    if source is None:
+        source = project_root / "data" / "legal_codes" / "source" / "articles_chapter.json"
     books = json.loads(source.read_text(encoding="utf-8"))
     records: list[dict[str, Any]] = []
-    book_titles = {
-        "Constitution": "រដ្ឋធម្មនុញ្ញ",
-        "Criminal Code": "ក្រមព្រហ្មទណ្ឌ",
-        "Criminal Procedure Code": "ក្រមនីតិវិធីព្រហ្មទណ្ឌ",
-        "Civil Code": "ក្រមរដ្ឋប្បវេណី",
-        "Civil Procedure Code": "ក្រមនីតិវិធីរដ្ឋប្បវេណី",
+    book_metadata = {
+        "Constitution": (20001, "រដ្ឋធម្មនុញ្ញ"),
+        "Criminal Code": (20002, "ក្រមព្រហ្មទណ្ឌ"),
+        "Criminal Procedure Code": (20003, "ក្រមនីតិវិធីព្រហ្មទណ្ឌ"),
+        "Civil Code": (20004, "ក្រមរដ្ឋប្បវេណី"),
+        "Civil Procedure Code": (20005, "ក្រមនីតិវិធីរដ្ឋប្បវេណី"),
     }
-    expected_books = set(book_titles)
     for book_name, articles in books.items():
-        if book_name not in expected_books:
+        if book_name not in book_metadata:
             continue
+        book_id, book_title = book_metadata[book_name]
         for index, article in enumerate(articles, start=1):
             name = normalize_khmer(article.get("name", ""))
             if book_name == "Criminal Code" and "ស្ទួន" in name:
@@ -125,10 +126,11 @@ def load_core_articles(project_root: Path) -> list[dict[str, Any]]:
             if not text:
                 continue
             article_number = article.get("id", index)
-            title = normalize_khmer(article.get("book", book_titles[book_name]))
+            title = normalize_khmer(article.get("book", book_title))
             records.append({
                 "article_id": f"core-{book_name}-{article_number}",
                 "document_id": f"core-{book_name}",
+                "book_id": book_id,
                 "article_number": article_number,
                 "chapter_number": article.get("chapter", ""),
                 "chapter_title": normalize_khmer(article.get("chapter", "")),

@@ -59,6 +59,17 @@ export function listBooks(query = "") {
     }));
 }
 
+export function listArticleSitemapEntries() {
+  const { books } = getLibrary();
+  const entries: { id: string; publicationDate: string }[] = [];
+  for (const { book, entries: articles } of books.values()) {
+    for (const article of articles) {
+      entries.push({ id: article.id, publicationDate: book.publicationDate });
+    }
+  }
+  return entries;
+}
+
 export function getBook(id: string) {
   const entry = getLibrary().books.get(id);
   if (!entry) return null;

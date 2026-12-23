@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { listBooks } from "@/server/library";
+import { listArticleSitemapEntries, listBooks } from "@/server/library";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://khmer-legal.netlify.app";
 
@@ -20,6 +20,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
+  const articleEntries: MetadataRoute.Sitemap = listArticleSitemapEntries().map(({ id, publicationDate }) => ({
+    url: `${SITE_URL}/articles/${encodeURIComponent(id)}`,
+    lastModified: parseDate(publicationDate),
+    changeFrequency: "monthly",
+    priority: 0.6,
+  }));
+
   return [
     {
       url: SITE_URL,
@@ -27,5 +34,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1,
     },
     ...bookEntries,
+    ...articleEntries,
   ];
 }

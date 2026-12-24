@@ -8,6 +8,26 @@ const articlesPerPage = 20;
 const maxSearchResults = 100;
 let library: ReturnType<typeof loadLibrary> | undefined;
 
+const legalSearchKeywords: { terms: string[]; categories?: string[]; allBooks?: boolean }[] = [
+  { terms: ["ច្បាប់ និងលិខិតបទដ្ឋានគតិយុត្ត", "Cambodian laws and legal regulations"], allBooks: true },
+  { terms: ["ក្រមរដ្ឋប្បវេណីកម្ពុជា", "Cambodian Civil Code"], categories: ["Civil and Family Law"] },
+  { terms: ["ក្រមព្រហ្មទណ្ឌកម្ពុជា", "Cambodian Criminal Code"], categories: ["Criminal Law"] },
+  { terms: ["ក្រមនីតិវិធីរដ្ឋប្បវេណី", "Cambodian Code of Civil Procedure"], categories: ["Civil and Family Law"] },
+  { terms: ["ក្រមនីតិវិធីព្រហ្មទណ្ឌ", "Cambodian Code of Criminal Procedure"], categories: ["Criminal Law"] },
+  { terms: ["ច្បាប់រដ្ឋធម្មនុញ្ញកម្ពុជា", "Cambodian Constitutional Law"], categories: ["Constitutional and Administrative Law"] },
+  { terms: ["ច្បាប់ពាណិជ្ជកម្មកម្ពុជា", "Cambodian Commercial Law"], categories: ["Commercial and Business Law"] },
+  { terms: ["ច្បាប់ការងារកម្ពុជា", "Cambodian Labor Law"], categories: ["Labor and Social Protection Law"] },
+  { terms: ["ច្បាប់ដីធ្លីកម្ពុជា", "Cambodian Land Law"], categories: ["Land and Environmental Law"] },
+  { terms: ["សាលក្រមតុលាការកម្ពុជា", "សេចក្តីសម្រេចតុលាការកម្ពុជា", "Cambodian court judgments", "Cambodian court decisions"] },
+  { terms: ["ឯកសារស្រាវជ្រាវផ្នែកច្បាប់", "Cambodian legal research papers"] },
+  { terms: ["បណ្ណាល័យសម្រាប់និស្សិតច្បាប់", "បណ្ណាល័យនិស្សិតច្បាប់", "សៀវភៅនិស្សិតច្បាប់", "ឯកសារនិស្សិតច្បាប់"] },
+];
+
+function keywordMatch(query: string) {
+  const needle = query.normalize("NFC").trim().toLowerCase();
+  return legalSearchKeywords.find(({ terms }) => terms.some((term) => term.normalize("NFC").toLowerCase() === needle));
+}
+
 function loadLibrary() {
   const mode = corpusMode();
   const { data, books, articles } = readCorpus(mode);
@@ -48,8 +68,11 @@ export function librarySummary() {
 
 export function listBooks(query = "") {
   const needle = query.normalize("NFC").toLowerCase();
+  const keyword = keywordMatch(query);
   return [...getLibrary().books.values()]
-    .filter(({ book }) => !needle || [book.title, book.subtitle, book.id].join(" ").normalize("NFC").toLowerCase().includes(needle))
+    .filter(({ book }) => !needle || (keyword
+      ? keyword.allBooks || keyword.categories?.includes(book.category)
+      : [book.title, book.subtitle, book.id, book.category].join(" ").normalize("NFC").toLowerCase().includes(needle)))
     .map(({ book, entries }) => ({
       id: book.id,
       title: book.title,
@@ -105,7 +128,14 @@ export function summarizeArticle({ id, title, number, chapter, section, text, bo
 }
 
 export function searchArticles(query: string, rerankLimit = 50) {
-  const { byId, articleNumbers, articlesByBookNumber, articlesCitingBookNumber, rank, analyze } = getLibrary();
+  const { byId, articleNumbers, articlesByBookNumber, articlesCitingBookNumber, rank, analyze, books } = getLibrary();
+  const keyword = keywordMatch(query);
+  if (keyword?.allBooks || keyword?.categories?.length) {
+    const matchingBookIds = new Set([...books.values()]
+      .filter(({ book }) => keyword.allBooks || keyword.categories?.includes(book.category))
+      .map(({ book }) => book.id));
+    return [...getLibrary().articles.values()].filter((article) => matchingBookIds.has(article.bookId)).slice(0, maxSearchResults);
+  }
   const exact = byId.get(query.toLowerCase());
   let mains: Article[];
   if (exact) {

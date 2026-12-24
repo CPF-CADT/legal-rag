@@ -19,6 +19,20 @@ SERVER = ROOT / "apps/public_legal_search/server"
 TOKENIZER = Path(__file__).with_name("tokenize-public-corpus.mjs")
 K1 = 1.5
 B = 0.75
+REFERENCE_INDEX_SCHEMA_VERSION = 1
+KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
+
+
+def article_number_key(value):
+    text = str(value or "").strip().translate(KHMER_DIGITS)
+    return str(int(text)) if text.isdecimal() else text
+
+
+def article_references(article):
+    values = article.get("references")
+    if not isinstance(values, list):
+        values = re.findall(r"(?:មាត្រា|article)\s*(?:ទី\s*)?([0-9០-៩]+)", article.get("text") or "", re.IGNORECASE)
+    return list(dict.fromkeys(article_number_key(value) for value in values if article_number_key(value)))
 
 
 def json_line(value):
@@ -43,6 +57,7 @@ def article_rows(record, chapter="", section=""):
             "chapter": chapter,
             "section": section,
             "text": article.get("text"),
+            "references": article_references(article),
         }
 
 
@@ -146,6 +161,7 @@ def build(mode, source, approved):
         corpus = Path(pending) / "articles.jsonl"
         index = Path(pending) / "bm25-index.json"
         article_ids = []
+        cited_by = {}
         corpus_hash = hashlib.sha256()
         books = read_jsonl(source) if mode == "sample" else source_books(source)
         with corpus.open("wb") as output:
@@ -155,6 +171,8 @@ def build(mode, source, approved):
                 output.write(line)
                 for article in book["articles"]:
                     article_ids.append(article["id"])
+                    for reference in article.get("references", []):
+                        cited_by.setdefault(book["id"], {}).setdefault(reference, []).append(article["id"])
                     number = article.get("number")
                     text = " ".join((book["title"], f"មាត្រា {number}" if number else "",
                                      article.get("chapter", ""), article.get("section", ""), article["text"]))
@@ -177,10 +195,20 @@ def build(mode, source, approved):
             }, output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             output.write("\n")
 
+        references = Path(pending) / "article-references.json"
+        with references.open("w", encoding="utf-8", newline="\n") as output:
+            json.dump({
+                "schemaVersion": REFERENCE_INDEX_SCHEMA_VERSION,
+                "corpusSha256": corpus_hash.hexdigest(),
+                "citedBy": cited_by,
+            }, output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            output.write("\n")
+
         with (destination / ".build.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if mode != "sample":
                 os.replace(corpus, destination / corpus.name)
+                os.replace(references, destination / references.name)
             os.replace(index, destination / index.name)
     print(f"Indexed {len(article_ids)} {mode} articles in {destination.relative_to(ROOT)}.")
 

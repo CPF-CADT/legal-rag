@@ -40,6 +40,7 @@ export function createAnalyzer(stopwords: ReadonlySet<string>): Analyzer {
 }
 
 const DEFAULT_RERANK_POOL = 50;
+const MAX_SEARCH_RESULTS = 100;
 const PROXIMITY_WINDOW = 25;
 
 function minimumSpan(docTokens: string[], querySet: ReadonlySet<string>): number {
@@ -67,6 +68,47 @@ function minimumSpan(docTokens: string[], querySet: ReadonlySet<string>): number
     }
   }
   return best;
+}
+
+function topScored(scores: Map<number, number>, limit: number): [number, number][] {
+  const heap: [number, number][] = [];
+  const isWorse = (left: [number, number], right: [number, number]) =>
+    left[1] < right[1] || (left[1] === right[1] && left[0] > right[0]);
+
+  const siftUp = (start: number) => {
+    let index = start;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (!isWorse(heap[index], heap[parent])) break;
+      [heap[index], heap[parent]] = [heap[parent], heap[index]];
+      index = parent;
+    }
+  };
+
+  const siftDown = (start: number) => {
+    let index = start;
+    while (true) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      let worst = index;
+      if (left < heap.length && isWorse(heap[left], heap[worst])) worst = left;
+      if (right < heap.length && isWorse(heap[right], heap[worst])) worst = right;
+      if (worst === index) break;
+      [heap[index], heap[worst]] = [heap[worst], heap[index]];
+      index = worst;
+    }
+  };
+
+  for (const entry of scores) {
+    if (heap.length < limit) {
+      heap.push(entry);
+      siftUp(heap.length - 1);
+    } else if (isWorse(heap[0], entry)) {
+      heap[0] = entry;
+      siftDown(0);
+    }
+  }
+  return heap.sort(([left, a], [right, b]) => b - a || left - right);
 }
 
 function rerankScore(
@@ -134,7 +176,7 @@ export function createRanker(articles: Article[], terms: [string, Posting[]][], 
       }
     }
 
-    const stage1 = [...scores].sort(([left, a], [right, b]) => b - a || left - right);
+    const stage1 = topScored(scores, MAX_SEARCH_RESULTS);
     const uniqueTokens = [...new Set(tokens)];
     if (!analyze || stage1.length <= 1 || uniqueTokens.length <= 1) {
       return stage1.map(([position]) => articles[position]);

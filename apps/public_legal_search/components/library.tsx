@@ -45,19 +45,19 @@ export function Pagination({ pathname, filters = {}, current, totalPages, labele
 
   return (
     <nav className="pagination" aria-label="ការរុករកតាមទំព័រ">
-      {current > 1 && <Link className="button secondary pagination-direction" href={href(current - 1)} scroll={false} aria-label="ទំព័រមុន">
+      {current > 1 && <Link className="button secondary pagination-direction" href={href(current - 1)} aria-label="ទំព័រមុន">
         <span aria-hidden="true">←</span>{labeled && <span className="pagination-label">ទំព័រមុន</span>}
       </Link>}
       {pages.map((page, index) => (
         <span className="pagination-item" key={page}>
           {index > 0 && page - pages[index - 1] > 1 && <span aria-hidden="true">…</span>}
-          <Link className={page === current ? "button primary" : "button secondary"} href={href(page)} scroll={false}
+          <Link className={page === current ? "button primary" : "button secondary"} href={href(page)}
             aria-current={page === current ? "page" : undefined} aria-label={`ទំព័រ ${khmerNumber(page)}`}>
             {khmerNumber(page)}
           </Link>
         </span>
       ))}
-      {current < totalPages && <Link className="button secondary pagination-direction" href={href(current + 1)} scroll={false} aria-label="ទំព័របន្ទាប់">
+      {current < totalPages && <Link className="button secondary pagination-direction" href={href(current + 1)} aria-label="ទំព័របន្ទាប់">
         {labeled && <span className="pagination-label">ទំព័របន្ទាប់</span>}<span aria-hidden="true">→</span>
       </Link>}
     </nav>
@@ -108,6 +108,8 @@ export type ArticleListItem = {
   text?: string;
   book?: Book;
   bookPage?: number;
+  referenceFrom?: string;
+  referenceRelation?: "cited_by_main" | "cites_main";
 };
 
 export function ArticleList({
@@ -121,7 +123,7 @@ export function ArticleList({
 }) {
   return (
     <ul className="article-list">
-      {articles.map(({ id, title, number, chapter, section, snippet, text, book, bookPage }) => {
+      {articles.map(({ id, title, number, chapter, section, snippet, text, book, bookPage, referenceFrom, referenceRelation }) => {
         const bookHref = book ? `/books/${encodeURIComponent(book.id)}` : "";
         const articleInBookHref = book
           ? `${bookHref}${bookPage && bookPage > 1 ? `?page=${bookPage}` : ""}#article-${encodeURIComponent(id)}`
@@ -141,9 +143,13 @@ export function ArticleList({
                 )}
                 <h2><a href={`/articles/${encodeURIComponent(id)}`}>មាត្រា {khmerDigits(number)}</a></h2>
               </div>
-              {chapter && (
+              {(chapter || referenceFrom) && (
                 <span className="badge" lang="km">
-                  {chapter}{fullText && section ? ` · ${section}` : ""}
+                  {referenceFrom
+                    ? referenceRelation === "cites_main"
+                      ? `យោងមាត្រា ${khmerDigits(referenceFrom)}`
+                      : `យោងពីមាត្រា ${khmerDigits(referenceFrom)}`
+                    : `${chapter}${fullText && section ? ` · ${section}` : ""}`}
                 </span>
               )}
             </div>
@@ -182,11 +188,19 @@ export function BookList({ books, catalog = false }: { books: ReturnType<typeof 
           const date = publicationLabel(book.publicationDate, true);
           const bookHref = `/books/${encodeURIComponent(book.id)}`;
           const documentHref = book.pdfUrl || book.sourceUrl;
+          const titleLength = [...new Intl.Segmenter("km", { granularity: "grapheme" }).segment(book.title)].length;
+          const titleSize = titleLength > 110 ? 11 : titleLength > 80 ? 12 : titleLength > 55 ? 14 : 17;
           return (
             <li key={book.id} className="book-card catalog-book">
-              {book.category && <span className="category" data-color={featuredCategories.indexOf(book.category)} title={book.category}>{book.category}</span>}
-              <h2 className="book-title" lang="km"><span>{book.title}</span></h2>
-              <p className="book-byline">{khmerNumber(book.articleCount)} មាត្រា{date && ` · ${date}`}</p>
+              <a className="book-cover" href={bookHref} lang="km" aria-label={`អាន ${book.title}`}>
+                <span className="book-cover-spine" aria-hidden="true" />
+                {book.category && <span className="book-cover-category">{book.category}</span>}
+                <h2 className="book-cover-title" style={{ fontSize: `${titleSize}px` }}>{book.title}</h2>
+                <span className="book-cover-meta">{khmerNumber(book.articleCount)} មាត្រា{date && ` · ${date}`}</span>
+              </a>
+              <h2 className="catalog-book-title" lang="km">
+                <a href={bookHref}>{book.title}</a>
+              </h2>
               <div className="book-actions">
                 <a className="button primary" href={bookHref}>អានច្បាប់</a>
                 {documentHref && <a className="button secondary" href={documentHref}>

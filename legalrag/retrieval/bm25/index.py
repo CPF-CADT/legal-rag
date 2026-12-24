@@ -11,6 +11,8 @@ from ..index_lock import index_lock as index_lock
 SCHEMA_VERSION = 1
 MANIFEST_FILE = "manifest.json"
 ARTICLE_IDS_FILE = "article_ids.json"
+REFERENCE_INDEX_FILE = "article-references.json"
+REFERENCE_INDEX_SCHEMA_VERSION = 1
 
 
 def corpus_sha256(articles: dict[str, dict[str, Any]]) -> str:

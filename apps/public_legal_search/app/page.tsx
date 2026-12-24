@@ -10,14 +10,20 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const query = readParam(params.q);
   const scope = readParam(params.scope);
   const category = readParam(params.category);
-  const sort = params.sort === "oldest" || params.sort === "title" ? params.sort : "newest";
+  const sort = params.sort === "newest" || params.sort === "oldest" || params.sort === "title"
+    ? params.sort
+    : "id-desc";
   const books = listBooks();
   const categories = new Set(books.map((book) => book.category).filter(Boolean));
-  const categoryChips = [...new Set([...featuredCategories.filter((name) => categories.has(name)), ...[...categories].sort(titleOrder.compare)])];
+  const categoryOptions = [...new Set([
+    ...featuredCategories.filter((name) => categories.has(name)),
+    ...[...categories].sort(titleOrder.compare),
+  ])];
   const scopes = [...new Set(books.map((book) => book.scope))];
   const visible = (query ? listBooks(query) : books).filter((book) =>
     (!scope || book.scope === scope) && (!category || category === book.category));
   visible.sort((first, second) => {
+    if (sort === "id-desc") return second.id.localeCompare(first.id, undefined, { numeric: true });
     if (sort === "title") return titleOrder.compare(first.title, second.title);
     if (!first.publicationDate || !second.publicationDate) {
       return Number(Boolean(second.publicationDate)) - Number(Boolean(first.publicationDate));
@@ -30,7 +36,6 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
     ? Math.min(requestedSize, maxBookPageSize) : bookPageSize;
   const page = pageOf(visible, params.page, pageSize);
   const filters = { q: query, scope, sort, size: String(pageSize) };
-  const categoryHref = (name: string) => `/?${new URLSearchParams({ ...filters, category: name })}`;
 
   return (
     <section className="catalog-screen book-catalog">
@@ -39,16 +44,10 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         <LibrarySearch hero />
       </div>
       <div className="catalog-content">
-        <nav className="category-chips" aria-label="ប្រភេទច្បាប់">
-          {["", ...categoryChips].map((name) => (
-            <a key={name} href={categoryHref(name)} aria-current={category === name ? "true" : undefined}>
-              {name || "ទាំងអស់"}
-            </a>
-          ))}
-        </nav>
         <div className="catalog-toolbar">
           <p className="results-count">{khmerNumber(visible.length)} សៀវភៅ</p>
-          <CatalogFilters query={query} category={category} scope={scope} scopes={scopes} sort={sort} pageSize={pageSize} />
+          <CatalogFilters query={query} category={category} categories={categoryOptions}
+            scope={scope} scopes={scopes} sort={sort} pageSize={pageSize} />
         </div>
         <BookCatalogResults key={JSON.stringify([query, scope, category, sort])}
           count={visible.length} current={page.current} pageSize={pageSize} maxPageSize={maxBookPageSize}

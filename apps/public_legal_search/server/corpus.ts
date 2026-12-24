@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 export type CorpusMode = "sample" | "approved" | "local";
 export type Scope = "core" | "other";
-export type ArticleRecord = { id: string; number: string; chapter?: string; section?: string; text: string };
+export type ArticleRecord = { id: string; number: string; chapter?: string; section?: string; text: string; references?: string[] };
 export type BookRecord = {
   id: string;
   title: string;
@@ -25,7 +25,12 @@ export type Book = {
   pdfUrl: string;
   publicationDate: string;
 };
-export type Article = Required<ArticleRecord> & { bookId: string; title: string };
+export type Article = Required<ArticleRecord> & {
+  bookId: string;
+  title: string;
+  referenceFrom?: string;
+  referenceRelation?: "cited_by_main" | "cites_main";
+};
 
 export const serverDirectory = join(process.cwd(), "server");
 
@@ -111,6 +116,9 @@ export function readCorpus(mode: CorpusMode) {
         chapter: chapter.replace(/^គន្ថីទី/u, "ជំពូកទី"),
         section,
         text,
+        references: Array.isArray(row.references)
+          ? [...new Set(row.references.map((value) => foldArticleNumber(String(value))).filter(Boolean))]
+          : extractArticleReferences(text),
       };
       articles.set(articleId, article);
       normalizedIds.add(key);
@@ -122,7 +130,18 @@ export function readCorpus(mode: CorpusMode) {
   return { data, books, articles };
 }
 
-export function readCorpusArtifact(mode: CorpusMode, name: "articles.jsonl" | "bm25-index.json") {
+const khmerDigits = "០១២៣៤៥៦៧៨៩";
+function foldArticleNumber(value: string) {
+  const folded = value.trim().replace(/[០-៩]/gu, (digit) => String(khmerDigits.indexOf(digit)));
+  return /^\d+$/u.test(folded) ? String(Number(folded)) : folded;
+}
+
+function extractArticleReferences(text: string) {
+  const matches = text.matchAll(/(?:មាត្រា|article)\s*(?:ទី\s*)?([0-9០-៩]+)/giu);
+  return [...new Set([...matches].map(([, number]) => foldArticleNumber(number)))];
+}
+
+export function readCorpusArtifact(mode: CorpusMode, name: "articles.jsonl" | "bm25-index.json" | "article-references.json") {
   try {
     return readFileSync(join(corpusPath(mode), name), "utf8");
   } catch (error) {

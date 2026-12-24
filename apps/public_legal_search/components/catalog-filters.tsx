@@ -4,9 +4,10 @@ import { khmerNumber } from "./library";
 
 const pageSizeOptions = [12, 24, 48, 96];
 
-export function CatalogFilters({ query, category, scope, scopes, sort, pageSize }: {
+export function CatalogFilters({ query, category, categories, scope, scopes, sort, pageSize }: {
   query: string;
   category: string;
+  categories: string[];
   scope: string;
   scopes: string[];
   sort: string;
@@ -20,7 +21,6 @@ export function CatalogFilters({ query, category, scope, scopes, sort, pageSize 
     <form className="catalog-filters" action="/" aria-label="ច្រោះសៀវភៅ"
       onChange={(event) => event.currentTarget.requestSubmit()}>
       {query && <input type="hidden" name="q" value={query} />}
-      {category && <input type="hidden" name="category" value={category} />}
       <label>
         បណ្ដុំសៀវភៅ
         <select name="scope" defaultValue={scope}>
@@ -30,8 +30,16 @@ export function CatalogFilters({ query, category, scope, scopes, sort, pageSize 
         </select>
       </label>
       <label>
+        ប្រភេទច្បាប់
+        <select name="category" defaultValue={category}>
+          <option value="">គ្រប់ប្រភេទ</option>
+          {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      <label>
         តម្រៀប
         <select name="sort" defaultValue={sort}>
+          <option value="id-desc">លេខសម្គាល់ចុះក្រោម</option>
           <option value="newest">ថ្មីបំផុត</option>
           <option value="oldest">ចាស់បំផុត</option>
           <option value="title">តាមចំណងជើង</option>

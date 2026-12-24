@@ -4,10 +4,41 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from abc import ABC, abstractmethod
 from typing import Any
 
 from .config import RetrievalConfig
+
+_ARTICLE_REF_RE = re.compile(r"(?:មាត្រា|article)\s*(?:ទី\s*)?([0-9០-៩]+)", re.IGNORECASE)
+_KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
+
+
+def article_references(text: object) -> list[str]:
+    """Extract explicit article-number mentions, normalized to ASCII digits."""
+    if not isinstance(text, str):
+        return []
+    return list(dict.fromkeys(str(int(value.translate(_KHMER_DIGITS)))
+                              for value in _ARTICLE_REF_RE.findall(text)))
+
+
+def article_number_key(value: object) -> str:
+    text = str(value or "").strip().translate(_KHMER_DIGITS)
+    return str(int(text)) if text.isdecimal() else text
+
+
+def build_reverse_reference_index(
+    articles: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, list[str]]]:
+    """Map each book/article number to IDs of articles that cite it."""
+    index: dict[str, dict[str, list[str]]] = {}
+    for article_id, article in articles.items():
+        document_id = str(article.get("document_id", ""))
+        for reference in article.get("references", []):
+            number = article_number_key(reference)
+            if number:
+                index.setdefault(document_id, {}).setdefault(number, []).append(article_id)
+    return index
 
 
 def load_articles(config: RetrievalConfig) -> dict[str, dict[str, Any]]:
@@ -48,6 +79,7 @@ def load_articles(config: RetrievalConfig) -> dict[str, dict[str, Any]]:
                         "section_number": section.get("number") if section else None,
                         "section_title": section.get("title", "") if section else "",
                         "text": item.get("text", ""),
+                        "references": item.get("references"),
                     })
 
             add_items(record, record.get("articles", []))
@@ -65,6 +97,11 @@ def load_articles(config: RetrievalConfig) -> dict[str, dict[str, Any]]:
                 article["publication_date"] = document.get("publication_date") or document.get("publication_year", "")
             catalog_status = (document.get("legal_status") or "").strip()
             article["legal_status"] = (catalog_status or article.get("legal_status") or "").strip().lower()
+            refs = article.get("references")
+            article["references"] = (
+                list(dict.fromkeys(article_number_key(value) for value in refs if article_number_key(value)))
+                if isinstance(refs, list) else article_references(article.get("text", ""))
+            )
             article_id = str(article["article_id"])
             articles[article_id] = article
     return articles
@@ -112,6 +149,12 @@ class ArticleRetriever(ABC):
         sections = []
         for result in results:
             lines = [f"ប្រភព {result['rank']}: {result['title']}"]
+            if result.get("is_reference"):
+                source_number = result.get("reference_to_article_number", "")
+                if source_number:
+                    relation = result.get("reference_relation")
+                    label = "យោងមាត្រា" if relation == "cites_main" else "យោងពីមាត្រា"
+                    lines.append(f"{label}៖ {source_number}")
             if date := result.get("publication_date"):
                 lines.append(f"កាលបរិច្ឆេទ៖ {date}")
             lines.extend([f"មាត្រា: {result['article_number']}", result["answer_context"]])

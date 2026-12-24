@@ -49,6 +49,9 @@ class ArticleAwareRetriever:
                 query, candidate_count=candidate_count, top_k=top_k,
                 include_superseded=include_superseded,
             )
+            expand = getattr(self.bm25, "expand_references", None)
+            if callable(expand):
+                results = expand(results, include_superseded=include_superseded)
             timing_logger.info(
                 "retrieval_route route=%s total_ms=%.1f results=%d",
                 type(self.general).__name__, (time.perf_counter() - started) * 1000, len(results),
@@ -57,12 +60,19 @@ class ArticleAwareRetriever:
         # BM25 finds lexical candidates; the exact number check prevents a
         # mention of another article from taking a requested article's place.
         pool = max(100, candidate_count, top_k)
-        candidates = self.bm25.search(
-            query, candidate_count=pool, top_k=pool,
-            include_superseded=include_superseded,
-        )
+        search_options = {
+            "candidate_count": pool,
+            "top_k": pool,
+            "include_superseded": include_superseded,
+        }
+        expand = getattr(self.bm25, "expand_references", None)
+        if callable(expand):
+            search_options["include_references"] = False
+        candidates = self.bm25.search(query, **search_options)
         exact = [row for row in candidates if _same_article_number(row.get("article_number"), number)]
         results = [{**row, "rank": rank} for rank, row in enumerate(exact[:top_k], start=1)]
+        if callable(expand):
+            results = expand(results, include_superseded=include_superseded)
         timing_logger.info(
             "retrieval_route route=BM25 article_number=%s total_ms=%.1f results=%d",
             number, (time.perf_counter() - started) * 1000, len(results),

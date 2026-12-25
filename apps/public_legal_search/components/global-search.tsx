@@ -20,6 +20,7 @@ function SearchForm({ initialType, query, hero }: { initialType: SearchType; que
       <input type="search" id="global-query" name="q" defaultValue={query} maxLength={180}
         placeholder={byBook ? "ចំណងជើង ឬលេខសម្គាល់សៀវភៅ…" : "សួរសំណួរ ពាក្យគន្លឹះ ឬលេខមាត្រា…"} />
       <button className="button primary" type="submit">ស្វែងរក</button>
+      <button className="button secondary ask-assistant" type="submit" formAction="/chat">សួរជំនួយការ</button>
     </>
   );
 

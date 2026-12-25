@@ -30,13 +30,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   const { bookCount, articleCount } = librarySummary();
   return (
     <html lang="km">
-      <body>
+      <body suppressHydrationWarning>
         <header className="topbar">
           <div className="topbar-inner">
             <a href="/" className="brand" aria-label="ទំព័រដើមបណ្ណាល័យសៀវភៅច្បាប់">
               <span className="brand-mark" aria-hidden="true">⚖</span>
               <span><strong>បណ្ណាល័យច្បាប់</strong><small>សម្រាប់សាធារណជន</small></span>
             </a>
+            <a className="chat-nav" href="/chat">សួរជំនួយការ</a>
             <span className="catalog-stat">{khmerNumber(bookCount)} សៀវភៅ · {khmerNumber(articleCount)} មាត្រា</span>
           </div>
         </header>

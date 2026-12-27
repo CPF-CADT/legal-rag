@@ -5,54 +5,14 @@ import { estimateInputTokens } from "@/lib/token-estimate";
 
 export const runtime = "nodejs";
 
-type DeepSeekMessage = { choices?: { delta?: { content?: string }; message?: { content?: string } }[] };
-type AnswerClaim = { text: string; source_id: number };
+type DeepSeekMessage = {
+  choices?: { delta?: { content?: string } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+};
 const answerPrompt = readFileSync(join(process.cwd(), "prompts", "khmer_legal_answer.txt"), "utf8");
 
 function chatLog(stage: string, data: Record<string, unknown>) {
   if (process.env.NODE_ENV !== "production") console.info(`[legalrag chat] ${stage} ${JSON.stringify(data)}`);
-}
-
-function completeClaims(raw: string, previousCursor: number) {
-  let cursor = previousCursor;
-  if (cursor < 0) {
-    const prefix = /^\s*(?:```(?:json)?\s*)?\{\s*"claims"\s*:\s*\[/u.exec(raw);
-    if (!prefix) return { cursor, claims: [] as unknown[] };
-    cursor = prefix[0].length;
-  }
-  const claims: unknown[] = [];
-  while (cursor < raw.length) {
-    while (cursor < raw.length && /[\s,]/u.test(raw[cursor])) cursor += 1;
-    if (raw[cursor] !== "{") break;
-    const start = cursor;
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    let end = -1;
-    for (; cursor < raw.length; cursor += 1) {
-      const char = raw[cursor];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (char === "\\") escaped = true;
-        else if (char === '"') inString = false;
-        continue;
-      }
-      if (char === '"') inString = true;
-      else if (char === "{") depth += 1;
-      else if (char === "}" && --depth === 0) { end = cursor + 1; break; }
-    }
-    if (end < 0) { cursor = start; break; }
-    try { claims.push(JSON.parse(raw.slice(start, end))); } catch { break; }
-    cursor = end;
-  }
-  return { cursor, claims };
-}
-
-function validClaim(value: unknown, sourceCount: number): value is AnswerClaim {
-  if (!value || typeof value !== "object") return false;
-  const claim = value as { text?: unknown; source_id?: unknown };
-  return typeof claim.text === "string" && Boolean(claim.text.trim()) && typeof claim.source_id === "number"
-    && Number.isInteger(claim.source_id) && claim.source_id >= 1 && claim.source_id <= sourceCount;
 }
 
 async function deepseek(messages: { role: string; content: string }[], stream: boolean) {
@@ -62,7 +22,13 @@ async function deepseek(messages: { role: string; content: string }[], stream: b
   return fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: process.env.SANDBASE_MODEL ?? "deepseek/deepseek-v4.1-flash:free", messages, stream, temperature: 0.1 }),
+    body: JSON.stringify({
+      model: process.env.SANDBASE_MODEL ?? "deepseek/deepseek-v4.1-flash",
+      messages,
+      stream,
+      temperature: 0.1,
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
+    }),
     signal: AbortSignal.timeout(Math.max(1_000, Number(process.env.SANDBASE_TIMEOUT_MS) || 90_000)),
   });
 }
@@ -83,27 +49,8 @@ export async function POST(request: Request) {
     async start(controller) {
       const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       try {
-        const expansionEnabled = !["false", "0", "off"].includes((process.env.SANDBASE_QUERY_EXPANSION ?? "true").trim().toLowerCase());
-        let queries = [original];
-        const expansionStarted = performance.now();
-        if (expansionEnabled) {
-          send({ type: "status", text: "កំពុងពង្រីកពាក្យស្វែងរក…" });
-          try {
-            const expanded = await deepseek([
-              { role: "system", content: "You improve retrieval queries for a Cambodian legal BM25 index. Return JSON only: {\"queries\":[...]} with the original meaning preserved, 2-4 concise Khmer or English legal search queries. Keep article numbers, names, and dates exact. Never answer the legal question." },
-              { role: "user", content: original },
-            ], false);
-            if (expanded.ok) {
-              const data = await expanded.json() as DeepSeekMessage;
-              const raw = data.choices?.[0]?.message?.content ?? "";
-              const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gu, "")) as { queries?: unknown };
-              if (Array.isArray(parsed.queries)) queries = [original, ...parsed.queries.filter((q): q is string => typeof q === "string" && Boolean(q.trim())).slice(0, 3)];
-            }
-          } catch { /* Continue with the original BM25 query if expansion is unavailable. */ }
-        } else {
-          send({ type: "status", text: "កំពុងស្វែងរកក្នុង BM25…" });
-        }
-        chatLog("query-expansion", { enabled: expansionEnabled, queries, elapsed_ms: Math.round(performance.now() - expansionStarted) });
+        const queries = [original];
+        send({ type: "status", text: "កំពុងស្វែងរកក្នុង BM25…" });
 
         const retrievalStarted = performance.now();
         const fused = new Map<string, { article: ReturnType<typeof summarizeArticle>; score: number; firstSeen: number }>();
@@ -118,7 +65,7 @@ export async function POST(request: Request) {
           });
         }
         const candidates = [...fused.values()].sort((a, b) => b.score - a.score || a.firstSeen - b.firstSeen)
-          .slice(0, 10).map(({ article }) => article);
+          .slice(0, 5).map(({ article }) => article);
         chatLog("bm25-retrieval", {
           elapsed_ms: Math.round(performance.now() - retrievalStarted),
           candidates: candidates.map((article, index) => ({ rank: index + 1, id: article.id, title: article.title, article: article.number })),
@@ -129,34 +76,9 @@ export async function POST(request: Request) {
           send({ type: "done" }); controller.close(); return;
         }
 
-        send({ type: "status", text: "កំពុងជ្រើសរើសមាត្រាដែលឆ្លើយសំណួរដោយផ្ទាល់…" });
-        const selectionStarted = performance.now();
-        const selectionResponse = await deepseek([
-          { role: "system", content: "Choose the fewest excerpts that together support a complete answer, up to 5. Include direct definition or elements and, for offense-classification questions, the applicable ordinary penalty and any relevant aggravated penalty or condition when those are present in the candidate excerpts. If the question specifies a law or year, prioritize that exact law/version. Exclude unrelated excerpts. If no excerpt directly answers it, return an empty list. Return JSON only: {\"source_ids\":[1,2]}." },
-          { role: "user", content: `Question:\n${original}\n\nCandidate excerpts:\n${candidates.map((source, i) => `[${i + 1}] ${source.title} · មាត្រា ${source.number}\n${source.text.slice(0, 900)}`).join("\n\n")}` },
-        ], false);
-        if (!selectionResponse.ok) throw new Error(`Sandbase source selection returned ${selectionResponse.status}`);
-        const selectionData = await selectionResponse.json() as DeepSeekMessage;
-        const selectionRaw = (selectionData.choices?.[0]?.message?.content ?? "").replace(/^```(?:json)?\s*|\s*```$/gu, "");
-        let selectedIds: number[] = [];
-        try {
-          const selection = JSON.parse(selectionRaw) as { source_ids?: unknown };
-          if (Array.isArray(selection.source_ids)) {
-            selectedIds = [...new Set(selection.source_ids.filter((id): id is number => typeof id === "number" && Number.isInteger(id) && id >= 1 && id <= candidates.length))].slice(0, 5);
-          }
-        } catch { /* Treat malformed selection as no directly supported answer. */ }
-        const sources = selectedIds.map((id) => candidates[id - 1]);
-        chatLog("source-selection", {
-          elapsed_ms: Math.round(performance.now() - selectionStarted),
-          selected: sources.map((source) => ({ id: source.id, title: source.title, article: source.number })),
-        });
-        if (!sources.length) {
-          send({ type: "sources", sources: [], queries });
-          send({ type: "token", text: "🔎 ខ្ញុំមិនអាចរកឃើញព័ត៌មានច្បាប់ដែលពាក់ព័ន្ធគ្រប់គ្រាន់សម្រាប់សំណួរនេះទេ។ សូមបន្ថែមឈ្មោះច្បាប់ លេខមាត្រា ឬប្រធានបទច្បាប់។" });
-          send({ type: "done" }); controller.close(); return;
-        }
-
-        send({ type: "status", text: "កំពុងរៀបចំចម្លើយពីមាត្រាដែលបានជ្រើស…" });
+        const sources = candidates;
+        send({ type: "sources", sources, queries });
+        send({ type: "status", text: "កំពុងរៀបចំចម្លើយពីមាត្រាយោង…" });
         const context = sources.map((source, i) => `[${i + 1}] ${source.title} · មាត្រា ${source.number}${source.chapter ? ` · ${source.chapter}` : ""}\n${source.text}`).join("\n\n");
         const prompt = answerPrompt.replaceAll("{{", "{").replaceAll("}}", "}")
           .replace("{question}", original).replace("{context}", context);
@@ -166,23 +88,21 @@ export async function POST(request: Request) {
         const reader = answerResponse.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        let rawAnswer = "";
-        let scanCursor = -1;
-        const claims: AnswerClaim[] = [];
+        let streamedText = "";
+        let firstTokenMs: number | undefined;
+        let promptTokens: number | undefined;
+        let completionTokens: number | undefined;
         const consumeLine = (line: string) => {
           if (!line.startsWith("data: ") || line === "data: [DONE]") return;
           try {
             const payload = JSON.parse(line.slice(6)) as DeepSeekMessage;
+            promptTokens ??= payload.usage?.prompt_tokens;
+            completionTokens ??= payload.usage?.completion_tokens;
             const text = payload.choices?.[0]?.delta?.content;
             if (!text) return;
-            rawAnswer += text;
-            const result = completeClaims(rawAnswer, scanCursor);
-            scanCursor = result.cursor;
-            for (const value of result.claims) {
-              if (!validClaim(value, sources.length) || claims.length >= 5) continue;
-              claims.push(value);
-              send({ type: "claim", claim: value });
-            }
+            firstTokenMs ??= Math.round(performance.now() - answerStarted);
+            streamedText += text;
+            send({ type: "token", text });
           } catch { /* Ignore malformed provider events and wait for the next streamed chunk. */ }
         };
         while (true) {
@@ -192,24 +112,24 @@ export async function POST(request: Request) {
           for (const line of lines) consumeLine(line);
           if (done) { if (buffer) consumeLine(buffer); break; }
         }
-        if (!claims.length) {
+        if (!streamedText.trim()) {
           send({ type: "sources", sources: [], queries });
           send({ type: "token", text: "🔎 ខ្ញុំមិនអាចរកឃើញព័ត៌មានច្បាប់ដែលពាក់ព័ន្ធគ្រប់គ្រាន់សម្រាប់សំណួរនេះទេ។ សូមបន្ថែមឈ្មោះច្បាប់ លេខមាត្រា ឬប្រធានបទច្បាប់។" });
           send({ type: "done" }); controller.close(); return;
         }
-        const usedIds = [...new Set(claims.map((claim) => claim.source_id))];
-        const usedSources = usedIds.map((id) => sources[id - 1]);
-        const answerText = claims.length === 1
-          ? claims[0].text
-          : claims.map((claim, index) => `**${index + 1}.** ${claim.text}`).join("\n\n");
+        const citedIds = [...new Set([...streamedText.matchAll(/\[(\d+)\]/gu)]
+          .map((match) => Number(match[1])).filter((id) => Number.isInteger(id) && id >= 1 && id <= sources.length))];
+        const usedSources = citedIds.map((id) => sources[id - 1]);
         chatLog("llm-answer", {
           elapsed_ms: Math.round(performance.now() - answerStarted),
-          answer: answerText,
+          time_to_first_token_ms: firstTokenMs,
+          prompt_tokens: promptTokens,
+          completion_tokens: completionTokens,
+          answer: streamedText,
           cited_sources: usedSources.map((source) => ({ id: source.id, title: source.title, article: source.number })),
           total_elapsed_ms: Math.round(performance.now() - requestStarted),
         });
         send({ type: "sources", sources: usedSources, queries });
-        send({ type: "token", text: answerText });
         send({ type: "done" }); controller.close();
       } catch (error) {
         chatLog("error", { message: error instanceof Error ? error.message : "Chat request failed.", total_elapsed_ms: Math.round(performance.now() - requestStarted) });

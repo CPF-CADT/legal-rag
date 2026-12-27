@@ -23,15 +23,12 @@ the new files. Full corpus mode is restricted to local development.
 
 ## Ask the legal library
 
-The `/chat` page uses DeepSeek to expand each question into a few legal search
-queries, runs those queries against the local BM25 index, then streams an answer
-grounded in the retrieved articles. Set `SANDBASE_API_KEY` in the app's server
+The `/chat` page searches each question directly against the local BM25 index,
+then streams an answer grounded in the retrieved articles. Set `SANDBASE_API_KEY` in the app's server
 environment. `SANDBASE_BASE_URL` defaults to `https://api.sandbase.ai/v1`, and
-`SANDBASE_MODEL` defaults to `deepseek/deepseek-v4.1-flash:free`. Keep the API
-key server-side; it is never sent to the browser. Set
-`SANDBASE_QUERY_EXPANSION=false` to send the original question directly to BM25,
-or `true` to let DeepSeek expand it with Cambodian legal terminology.
-`SANDBASE_TIMEOUT_MS` controls the timeout for each Sandbase request and defaults
+`SANDBASE_MODEL` defaults to `deepseek/deepseek-v4.1-flash`. Keep the API
+key server-side; it is never sent to the browser. `SANDBASE_TIMEOUT_MS` controls
+the timeout for each Sandbase request and defaults
 to 90,000 milliseconds.
 
 For the fictional Khmer preview, run `LEGALRAG_PUBLIC_CORPUS=sample npm run dev`.
